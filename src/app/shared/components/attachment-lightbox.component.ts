@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, input, model, ViewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, input, model, output, ViewChild } from '@angular/core';
 import { MathTextComponent } from '../math/math-text.component';
 
 /**
@@ -62,6 +62,27 @@ import { MathTextComponent } from '../math/math-text.component';
         border-radius: 999px;
         z-index: 10;
         pointer-events: none;
+      }
+      .att-lb-rotate {
+        position: absolute;
+        top: 14px;
+        left: 14px;
+        display: flex;
+        gap: 6px;
+        z-index: 3;
+      }
+      .att-lb-rotate button {
+        background: rgba(255, 255, 255, 0.92);
+        color: #0f172a;
+        border: none;
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .att-lb-rotate button:hover {
+        background: #fff;
       }
       .att-lb-close {
         position: absolute;
@@ -127,6 +148,13 @@ import { MathTextComponent } from '../math/math-text.component';
           top: 84px;
           transform: none;
         }
+        /* Điện thoại dọc: nút xoay xuống giữa đáy để không đè tiêu đề "Hình i/N" */
+        .att-lb-rotate {
+          top: auto;
+          bottom: 18px;
+          left: 50%;
+          transform: translateX(-50%);
+        }
       }
       /* Ảnh + ghi chú đi liền nhau và cùng được căn giữa màn hình; ghi chú nằm ngay dưới ảnh. */
       .att-lb-body {
@@ -169,6 +197,24 @@ import { MathTextComponent } from '../math/math-text.component';
         (touchcancel)="onTouchEnd($event)"
       >
         <div class="att-lb-title">{{ label() }} {{ index()! + 1 }}/{{ urls().length }}</div>
+        @if (rotatable()) {
+          <div class="att-lb-rotate">
+            <button
+              (click)="onRotate(1); $event.stopPropagation()"
+              (touchstart)="$event.stopPropagation()"
+              (mousedown)="$event.stopPropagation()"
+              (dblclick)="$event.stopPropagation()"
+              title="Xoay 90° theo chiều kim đồng hồ"
+            >↻ Xoay 90°</button>
+            <button
+              (click)="onRotate(-1); $event.stopPropagation()"
+              (touchstart)="$event.stopPropagation()"
+              (mousedown)="$event.stopPropagation()"
+              (dblclick)="$event.stopPropagation()"
+              title="Xoay 90° ngược chiều kim đồng hồ"
+            >↺ Xoay -90°</button>
+          </div>
+        }
         <button
           class="att-lb-close"
           (click)="close(); $event.stopPropagation()"
@@ -218,6 +264,9 @@ export class AttachmentLightboxComponent {
   notes = input<string[]>([]);
   /** Chữ đứng trước số thứ tự trên tiêu đề: "Hình" cho Ảnh đính kèm, "Ảnh" cho ảnh bài làm của Lần nộp. */
   label = input('Hình');
+  /** Hiện nút ↻ / ↺; cha tự xoay và lưu ảnh khi nhận sự kiện `rotate`. */
+  rotatable = input(false);
+  rotate = output<{ index: number; direction: 1 | -1 }>();
   index = model<number | null>(null);
   @ViewChild('lbImg') private imgRef?: ElementRef<HTMLImageElement>;
 
@@ -254,6 +303,13 @@ export class AttachmentLightboxComponent {
   private velocityX = 0;
   private velocityY = 0;
   private animFrameId: number | null = null;
+
+  onRotate(direction: 1 | -1): void {
+    const i = this.index();
+    if (i === null) return;
+    this.resetZoom();
+    this.rotate.emit({ index: i, direction });
+  }
 
   close(): void {
     this.resetZoom();

@@ -1,5 +1,5 @@
 import { Component, Input, OnChanges, inject, signal } from '@angular/core';
-import { ImageService } from '../../services/image.service';
+import { ImageService, rotateDataUrl } from '../../services/image.service';
 import { AttachmentLightboxComponent } from './attachment-lightbox.component';
 import { AttachmentRatioDirective } from '../attachment-ratio.directive';
 import { MathTextComponent } from '../math/math-text.component';
@@ -127,6 +127,8 @@ import { MathTextComponent } from '../math/math-text.component';
       [notes]="imageNotes || []"
       [index]="openIndex()"
       (indexChange)="onIndexChange($event)"
+      [rotatable]="canRotate && !!imageIds?.length"
+      (rotate)="onRotate($event.index, $event.direction)"
     />
   `,
 })
@@ -138,6 +140,9 @@ export class CommentAttachmentsComponent implements OnChanges {
   @Input() imageNotes?: string[];
   /** Ảnh của bình luận cũ (lưu thẳng base64), hiển thị như Hình 1. */
   @Input() legacyUrl?: string;
+  /** Được xoay ảnh (giáo viên: mọi ảnh; học sinh: ảnh trong nhận xét của mình). Ảnh kiểu cũ không xoay. */
+  @Input() canRotate = false;
+  private rotating = false;
 
   urls = signal<string[]>([]);
   openIndex = signal<number | null>(null);
@@ -171,6 +176,24 @@ export class CommentAttachmentsComponent implements OnChanges {
         this.urls.update((list) => list.map((u, idx) => (idx === i ? url : u)));
       }),
     );
+  }
+
+  /** Xoay và lưu đè ngay Ảnh đính kèm đã gửi. */
+  async onRotate(i: number, direction: 1 | -1): Promise<void> {
+    const id = this.imageIds?.[i];
+    const url = this.urls()[i];
+    if (!id || !url || this.rotating) return;
+    this.rotating = true;
+    try {
+      const rotated = await rotateDataUrl(url, direction);
+      await this.imageService.updateCommentImage(id, rotated);
+      this.urls.update((list) => list.map((u, idx) => (idx === i ? rotated : u)));
+      this.imageService.activeAttachmentUrl.set(rotated);
+    } catch (err: any) {
+      alert('Không xoay được ảnh: ' + (err?.message || ''));
+    } finally {
+      this.rotating = false;
+    }
   }
 
   noteAt(i: number): string {

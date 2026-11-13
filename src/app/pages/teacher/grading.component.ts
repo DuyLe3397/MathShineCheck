@@ -1,5 +1,6 @@
 import {
   Component,
+  HostListener,
   inject,
   OnInit,
   signal,
@@ -13,7 +14,7 @@ import { FirestoreService } from '../../services/firestore.service';
 import { ImageService } from '../../services/image.service';
 import { AuthService } from '../../services/auth.service';
 import { Submission, Grade, SubmissionComment } from '../../models';
-import { AttachmentDraft, notesOf } from '../../services/image.service';
+import { AttachmentDraft, notesOf, rotateDataUrl } from '../../services/image.service';
 import { CommentAttachmentsComponent } from '../../shared/components/comment-attachments.component';
 import { CommentAttachmentsEditorComponent } from '../../shared/components/comment-attachments-editor.component';
 import { AutoGrowDirective } from '../../shared/auto-grow.directive';
@@ -118,6 +119,17 @@ import { firstValueFrom } from 'rxjs';
       .nav-btn:disabled {
         opacity: 0.4;
         cursor: not-allowed;
+      }
+      .nav-keys {
+        font-size: 0.72rem;
+        color: #94a3b8;
+        white-space: nowrap;
+      }
+      .nav-warn {
+        color: #dc2626;
+        font-size: 0.82rem;
+        font-weight: 600;
+        margin-top: 4px;
       }
       .nav-label {
         font-size: 0.9rem;
@@ -639,6 +651,7 @@ import { firstValueFrom } from 'rxjs';
         <span class="nav-label"
           >Ảnh {{ currentPage + 1 }} / {{ totalPages }}</span
         >
+        <span class="nav-keys">← → chuyển ảnh · ↑ ↓ xoay</span>
         <button
           class="nav-btn"
           (click)="nextPage()"
@@ -749,6 +762,7 @@ import { firstValueFrom } from 'rxjs';
                   <comment-attachments
                     [imageIds]="c.imageIds"
                     [imageNotes]="c.imageNotes"
+                    [canRotate]="true"
                     [legacyUrl]="c.imageUrl"
                   />
                 }
@@ -799,6 +813,9 @@ import { firstValueFrom } from 'rxjs';
               {{ sendingComment() ? '...' : 'Gửi' }}
             </button>
           </div>
+          @if (navWarn()) {
+            <div class="nav-warn">Còn nhận xét chưa gửi, gửi hoặc xóa trước khi chuyển ảnh</div>
+          }
           <formula-preview [field]="newCommentField" [text]="newCommentText" />
           <comment-attachments-editor #composer [(items)]="commentDrafts" />
         </div>
@@ -970,6 +987,10 @@ studentName = '';
   private undoStack: ImageData[] = [];
   private redoStack: ImageData[] = [];
   canUndo = signal(false);
+  /** Nhắc "còn nhận xét chưa gửi" khi nhấn ← → (tự tắt sau vài giây). */
+  navWarn = signal(false);
+  private navWarnTimer?: ReturnType<typeof setTimeout>;
+  private keyBusy = false;
   canRedo = signal(false);
 
   openMenuId = signal('');
@@ -1362,29 +1383,16 @@ studentName = '';
     if (!this.submission) return;
     const imageId = this.submission.imageIds[this.currentPage];
     if (!imageId || !this.currentImageUrl) return;
-
-    const img = new Image();
-    img.onload = async () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = img.height;
-      canvas.height = img.width;
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.translate(canvas.width / 2, canvas.height / 2);
-      ctx.rotate(direction * (Math.PI / 2));
-      ctx.drawImage(img, -img.width / 2, -img.height / 2);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-      if (!dataUrl || dataUrl.length < 100) return;
-      await this.imageService.updateSubmissionImage(imageId, dataUrl);
-      this.currentImageUrl = dataUrl;
-      this.undoStack = [];
-      this.redoStack = [];
-      this.canUndo.set(false);
-      this.canRedo.set(false);
-      if (this.drawingMode) this.initDrawCanvas();
-    };
-    img.src = this.currentImageUrl;
+    // Đợi xoay và lưu xong mới trả về, để nhấn ↑ ↓ liên tiếp xoay đúng từng bước
+    const dataUrl = await rotateDataUrl(this.currentImageUrl, direction < 0 ? -1 : 1).catch(() => '');
+    if (!dataUrl) return;
+    await this.imageService.updateSubmissionImage(imageId, dataUrl);
+    this.currentImageUrl = dataUrl;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.canUndo.set(false);
+    this.canRedo.set(false);
+    if (this.drawingMode) this.initDrawCanvas();
   }
 
   clearDraw(): void {
@@ -1400,7 +1408,8 @@ studentName = '';
     this.ctx.clearRect(0, 0, canvas.width, canvas.height);
   }
 
-  async saveDraw(): Promise<void> {
+  /** close = false: lưu nét vẽ nhưng vẫn ở chế độ Vẽ (dùng cho phím ← → ↑ ↓). */
+  async saveDraw(close = true): Promise<void> {
     const drawCanvas = this.drawCanvasRef?.nativeElement;
     const baseCanvas = this.baseCanvasRef?.nativeElement;
     if (!drawCanvas || !baseCanvas || !this.submission) return;
@@ -1423,7 +1432,46 @@ studentName = '';
     this.redoStack = [];
     this.canUndo.set(false);
     this.canRedo.set(false);
-    this.closeDraw();
+    if (close) this.closeDraw();
+  }
+
+  /**
+   * Phím tắt trang chấm (máy tính): ← → chuyển ảnh, ↑ xoay 90° ngược chiều kim đồng hồ, ↓ xoay cùng chiều (lưu ngay).
+   * Chế độ Vẽ: có nét vẽ chưa lưu thì lưu trước. Không chạy khi đang gõ trong ô hoặc đang mở màn hình xem ảnh.
+   */
+  @HostListener('document:keydown', ['$event'])
+  async onArrowKey(e: KeyboardEvent): Promise<void> {
+    const dir = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (dir === undefined || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, [contenteditable="true"], math-field')) return;
+    if (this.zoomedImage() || document.querySelector('.att-lightbox')) return;
+    if (!this.submission || this.loading) return;
+    e.preventDefault();
+    if (this.keyBusy) return;
+    this.keyBusy = true;
+    try {
+      const turn = e.key === 'ArrowUp' || e.key === 'ArrowDown';
+      if (!turn) {
+        const atEdge = dir < 0 ? this.currentPage === 0 : this.currentPage >= this.totalPages - 1;
+        if (atEdge) return;
+        if (this.newCommentText.trim() || this.commentDrafts().length) {
+          this.navWarn.set(true);
+          clearTimeout(this.navWarnTimer);
+          this.navWarnTimer = setTimeout(() => this.navWarn.set(false), 3500);
+          return;
+        }
+      }
+      if (this.drawingMode && this.canUndo()) await this.saveDraw(false);
+      if (turn) {
+        await this.rotateImage(dir);
+      } else {
+        await (dir < 0 ? this.prevPage() : this.nextPage());
+        if (this.drawingMode) setTimeout(() => this.initDrawCanvas(), 50);
+      }
+    } finally {
+      this.keyBusy = false;
+    }
   }
 
   applyFormat(format: 'bold' | 'italic'): void {

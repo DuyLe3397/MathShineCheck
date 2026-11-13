@@ -13,6 +13,29 @@ import {
 export const MAX_COMMENT_ATTACHMENTS = 3;
 
 /** Một Ảnh đính kèm đang soạn/sửa: có `imageId` là ảnh đã lưu, chưa có là ảnh mới chọn. */
+/** Xoay ảnh (data URL) 90° theo chiều kim đồng hồ (direction 1) hoặc ngược lại (-1), trả về JPEG mới. */
+export function rotateDataUrl(dataUrl: string, direction: 1 | -1): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.height;
+      canvas.height = img.width;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate((direction * Math.PI) / 2);
+      ctx.drawImage(img, -img.width / 2, -img.height / 2);
+      const out = canvas.toDataURL('image/jpeg', 0.9);
+      if (!out || out.length < 100) reject(new Error('rotate-failed'));
+      else resolve(out);
+    };
+    img.onerror = () => reject(new Error('image-load-failed'));
+    img.src = dataUrl;
+  });
+}
+
 export interface AttachmentDraft {
   imageId?: string;
   dataUrl: string;
@@ -216,6 +239,12 @@ export class ImageService {
     });
     this.commentImageCache.set(ref.id, Promise.resolve(base64Data));
     return ref.id;
+  }
+
+  /** Ghi đè một Ảnh đính kèm đã gửi (vd. sau khi xoay); mọi người xem đều thấy ảnh mới. */
+  async updateCommentImage(imageId: string, base64Data: string): Promise<void> {
+    await updateDoc(doc(this.firestore, 'commentImages', imageId), { base64Data });
+    this.commentImageCache.set(imageId, Promise.resolve(base64Data));
   }
 
   getCommentImage(imageId: string): Promise<string | null> {

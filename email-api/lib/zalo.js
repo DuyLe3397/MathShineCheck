@@ -158,29 +158,29 @@ export async function planSubmissionNotice(submissionId, { db, appUrl, now = Dat
   const title = assignment?.data.title || 'bài tập';
   const attempt = submission.data.attemptNumber || 1;
   const link = resultsUrl(appUrl, submissionId);
-  const messages = [];
+  // Mỗi lần bấm nút đỏ gửi đúng một tin (CONTEXT.md, Thông báo Zalo): dòng điểm và/hoặc dòng cmt, rồi link.
+  const parts = [];
   if (scoreChanged) {
-    const overall = toPlainText(grade.comment || '').trim();
     // Điểm 0 là Chấm không điểm (CONTEXT.md): báo "đã được chấm", không ghi điểm, không tô màu
-    const first = grade.scoreValue === 0
-      ? ['📝 Bài ', [`"${title}"`, B], ` lần nộp ${attempt} của bạn `, ['đã được chấm', B], '.']
+    parts.push(...(grade.scoreValue === 0
+      ? ['📝 Bài ', [`"${title}"`, B], ` lần nộp ${attempt} của em `, ['đã được chấm', B], '.']
       : ['📝 Em vừa có điểm bài ', [`"${title}"`, B], ` lần nộp ${attempt}: `,
-        [`${fmtScore(grade.scoreValue)} điểm`, [...B, scoreColor(grade.scoreValue)]], '.'];
-    messages.push(rich([
-      ...first,
-      ...(overall ? ['\n', ['Nhận xét chung:', B], ' ', [clip(overall, 300), I]] : []),
-      `\nBấm link để xem: ${link}`,
-    ]));
+        [`${fmtScore(grade.scoreValue)} điểm`, [...B, scoreColor(grade.scoreValue)]], '.']));
   }
   if (newComments.length) {
     const names = teachers.filter(Boolean).map((t) => bareName(t.data.fullName)).filter(Boolean);
     const who = names.length ? `Trợ giảng ${names.join(', ')}` : 'Trợ giảng';
-    messages.push(rich([
-      '💬 ', [who, B], ' đã có ', [`${newComments.length} cmt`, B],
-      ` vào lần nộp ${attempt} của bài `, [`"${title}"`, B], '.',
-      `\nBấm link để xem: ${link}`,
-    ]));
+    if (parts.length) parts.push('\n');
+    parts.push('💬 Em có ', [`${newComments.length} cmt mới`, B], ' của ', [who, B]);
+    // Không có dòng điểm thì dòng cmt tự nêu bài và lần nộp
+    parts.push(...(scoreChanged ? ['.'] : [' ở bài ', [`"${title}"`, B], ` lần nộp ${attempt}.`]));
   }
+  if (scoreChanged) {
+    const overall = toPlainText(grade.comment || '').trim();
+    if (overall) parts.push('\n', ['Nhận xét chung:', B], ' ', [clip(overall, 300), I]);
+  }
+  parts.push(`\nBấm link để xem: ${link}`);
+  const messages = [rich(parts)];
   return {
     ok: true,
     chatId: chat.data.chatId,

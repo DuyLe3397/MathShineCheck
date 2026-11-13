@@ -647,6 +647,7 @@ import { FormulaPreviewComponent } from '../../shared/math/formula-preview.compo
                               <comment-attachments
                                 [imageIds]="c.imageIds"
                                 [imageNotes]="c.imageNotes"
+                                [canRotate]="isOwnerOf(c)"
                                 [legacyUrl]="c.imageUrl"
                               />
                             }

@@ -62,7 +62,7 @@ Lời giải thích không bắt buộc mà người viết gắn với một �
 _Avoid_: nhãn ảnh, caption
 
 **Màn hình xem ảnh đính kèm**:
-Màn hình phóng to khi người dùng bấm vào một Ảnh đính kèm trong nhận xét. Cho phép xem ảnh cỡ lớn kèm Ghi chú ảnh, chuyển ảnh bằng nút ‹ và › (hoặc phím mũi tên); hỗ trợ 2 ngón tay vuốt zoom hoặc nhấn đúp ở bất kỳ đâu trên màn hình (phóng 2,2 lần quanh đúng chỗ vừa nhấn), lướt ảnh trơn mượt có quán tính; chỉ đóng khi bấm đúng nút ✕ hình tròn màu xanh (bấm ra nền ngoài không đóng). Khi đóng (hoặc khi đổi ảnh), khung Ảnh đính kèm tương ứng trong bình luận được khoanh viền bo màu xanh (#2563eb) để đánh dấu vị trí vừa xem.
+Màn hình phóng to khi người dùng bấm vào một Ảnh đính kèm trong nhận xét. Cho phép xem ảnh cỡ lớn kèm Ghi chú ảnh, chuyển ảnh bằng nút ‹ và › (hoặc phím mũi tên); hỗ trợ 2 ngón tay vuốt zoom hoặc nhấn đúp ở bất kỳ đâu trên màn hình (phóng 2,2 lần quanh đúng chỗ vừa nhấn), lướt ảnh trơn mượt có quán tính; chỉ đóng khi bấm đúng nút ✕ hình tròn màu xanh (bấm ra nền ngoài không đóng). Có nút ↻ Xoay 90° / ↺ Xoay -90°: ảnh đã gửi thì xoay là lưu đè ngay cho mọi người (giáo viên xoay được mọi ảnh, học sinh chỉ ảnh trong nhận xét của mình); ảnh đang soạn thì lưu khi gửi. Khi đóng (hoặc khi đổi ảnh), khung Ảnh đính kèm tương ứng trong bình luận được khoanh viền bo màu xanh (#2563eb) để đánh dấu vị trí vừa xem.
 _Avoid_: lightbox, modal ảnh
 
 **Màn hình xem ảnh bài làm**:
@@ -104,7 +104,7 @@ Việc một học sinh liên kết một tài khoản Zalo với mình để nh
 _Avoid_: đăng ký Zalo, kết nối bot
 
 **Thông báo Zalo**:
-Tin nhắn Zalo Bot gửi cho học sinh đã bật thông báo Zalo (trên trang chủ học sinh), về một Lần nộp của em. Chỉ gửi khi giáo viên bấm nút đỏ "Lưu, Chấm điểm & Gửi Zalo cho HS" trên trang chấm bài (trên máy tính, nhấn Enter trong ô Điểm cũng là bấm nút này); nút xanh "Lưu & Chấm điểm", viết Nhận xét theo ảnh hay skill chấm bài đẩy nhận xét đều không gửi. Mỗi lần bấm nút đỏ gửi tối đa hai tin, theo thứ tự: tin điểm (điểm, lần nộp, Nhận xét chung, link) khi Lần nộp chưa từng được báo điểm qua Zalo hoặc điểm khác lần báo trước; rồi tin nhận xét (tên từng giáo viên đã viết, số Nhận xét theo ảnh, link) khi có Nhận xét theo ảnh của giáo viên viết sau lần gửi Zalo trước. Chỉ sửa Nhận xét chung thì không gửi. Không có gì mới thì không gửi gì. Lần nộp Chấm không điểm thì tin điểm báo "đã được chấm", không ghi điểm. Tin không chép nội dung Nhận xét theo ảnh.
+Tin nhắn Zalo Bot gửi cho học sinh đã bật thông báo Zalo (trên trang chủ học sinh), về một Lần nộp của em. Chỉ gửi khi giáo viên bấm nút đỏ "Lưu, Chấm điểm & Gửi Zalo cho HS" trên trang chấm bài (trên máy tính, nhấn Enter trong ô Điểm cũng là bấm nút này); nút xanh "Lưu & Chấm điểm", viết Nhận xét theo ảnh hay skill chấm bài đẩy nhận xét đều không gửi. Mỗi lần bấm nút đỏ gửi nhiều nhất một tin, kèm link tới Lần nộp. Tin có phần điểm (điểm, lần nộp, Nhận xét chung) khi Lần nộp chưa từng được báo điểm qua Zalo hoặc điểm khác lần báo trước, và phần cmt (số Nhận xét theo ảnh mới, tên từng giáo viên đã viết) khi có Nhận xét theo ảnh của giáo viên viết sau lần gửi Zalo trước; có cả hai thì gộp chung một tin. Chỉ sửa Nhận xét chung thì không gửi. Không có gì mới thì không gửi gì. Lần nộp Chấm không điểm thì tin điểm báo "đã được chấm", không ghi điểm. Tin không chép nội dung Nhận xét theo ảnh.
 _Avoid_: thông báo (đứng một mình, dễ lẫn với Thông báo của giáo viên), tin bot
 
 **Yêu cầu xem bài bạn**:

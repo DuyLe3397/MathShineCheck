@@ -1,4 +1,4 @@
-import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, HostListener, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { AuthService } from '../../services/auth.service';
 import { FirestoreService } from '../../services/firestore.service';
 import { environment } from '../../../environments/environment';
@@ -89,6 +89,60 @@ type State = 'loading' | 'off' | 'code' | 'on';
         padding: 0.75rem 1rem;
         box-sizing: border-box;
       }
+      .zl-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 10000;
+        background: rgba(15, 23, 42, 0.6);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .zl-box {
+        background: #fff;
+        border-radius: 16px;
+        padding: 1.4rem 1.2rem 1rem;
+        width: 100%;
+        max-width: 380px;
+        text-align: center;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      }
+      .zl-code {
+        font-size: 2rem;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        color: #0f172a;
+        margin: 0.8rem 0 0.4rem;
+        user-select: all;
+      }
+      .zl-text {
+        color: #334155;
+        margin: 0.4rem 0 1rem;
+        line-height: 1.5;
+      }
+      .zl-sec {
+        font-size: 1.3rem;
+        color: #2563eb;
+      }
+      .zl-ok {
+        color: #16a34a;
+        font-weight: 600;
+        margin: 0.2rem 0;
+      }
+      .zl-warn {
+        color: #ea580c;
+        font-weight: 600;
+        margin: 0.2rem 0;
+      }
+      .zl-cancel {
+        margin-top: 0.8rem;
+        background: none;
+        color: #64748b;
+        font-weight: 500;
+        text-decoration: underline;
+        padding: 0.3rem 0.6rem;
+      }
       .card-on {
         border-color: #bfdbfe;
         background: #eff6ff;
@@ -113,7 +167,7 @@ type State = 'loading' | 'off' | 'code' | 'on';
         <div class="card">
           <div class="row">
             <div>
-              <div class="title">🔔 Nhận thông báo qua Zalo</div>
+              <div class="title">Nhận thông báo qua Zalo</div>
               <p class="muted">Bot của MathShine Check sẽ báo ngay khi bài được chấm hoặc trợ giảng nhận xét</p>
             </div>
             <button class="primary" (click)="start()" [disabled]="busy()">Bật</button>
@@ -124,10 +178,28 @@ type State = 'loading' | 'off' | 'code' | 'on';
         </div>
       }
       @case ('code') {
-        <div class="card">
-          <a class="btn green full" [href]="botUrl" target="_blank" rel="noopener" (click)="copy()">
-            Sao chép mã và mở {{ botName }}
-          </a>
+        <!-- Màn hình phủ toàn trang: chép mã → nút đổi thành "Mở Zalo ngay" + đếm ngược rồi tự mở chat với bot -->
+        <div class="zl-overlay" role="dialog" aria-modal="true">
+          <div class="zl-box">
+            <div class="title">Nhận thông báo qua Zalo</div>
+            <div class="zl-code">MS-{{ code() }}</div>
+            @if (countdown() === null) {
+              <p class="zl-text">Em hãy bấm nút dưới để chép mã này</p>
+              <button class="btn primary full" (click)="copyAndCount()">Chép mã</button>
+            } @else {
+              @if (copyOk()) {
+                <p class="zl-ok">✓ Đã chép mã</p>
+              } @else {
+                <p class="zl-warn">Không chép được, em nhớ mã MS-{{ code() }} rồi gõ vào bot nhé</p>
+              }
+              <p class="zl-text">
+                Đang chuyển về Zalo sau <strong class="zl-sec">{{ countdown() }}</strong> giây.<br />
+                Hãy dán mã này và gửi vào <strong>{{ botName }}</strong> nhé
+              </p>
+              <a class="btn primary full" [href]="botUrl">Mở Zalo ngay</a>
+            }
+            <button class="zl-cancel" (click)="cancel()">Hủy</button>
+          </div>
         </div>
       }
       @case ('on') {
@@ -156,7 +228,13 @@ export class ZaloLinkCardComponent implements OnInit, OnDestroy {
   busy = signal(false);
   copied = signal(false);
   error = signal('');
+  /** null: chưa chép; số: số giây còn lại trước khi tự mở Zalo. */
+  countdown = signal<number | null>(null);
+  copyOk = signal(false);
   private timer?: ReturnType<typeof setInterval>;
+  private countTimer?: ReturnType<typeof setInterval>;
+
+  static readonly COUNTDOWN_SECONDS = 8;
 
   async ngOnInit(): Promise<void> {
     // Chưa cấu hình API Zalo thì ẩn thẻ
@@ -171,6 +249,56 @@ export class ZaloLinkCardComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.stopPolling();
+    this.stopCountdown();
+    this.lockScroll(false);
+  }
+
+  /** Bấm Quay lại từ Zalo về (trang được trình duyệt khôi phục nguyên trạng): đóng màn hình phủ, xem đã bật chưa. */
+  @HostListener('window:pageshow', ['$event'])
+  onPageShow(e: PageTransitionEvent): void {
+    if (!e.persisted || this.state() !== 'code') return;
+    this.closeOverlay();
+    this.check();
+  }
+
+  /** Nút "Chép mã": chép rồi đổi thành "Mở Zalo ngay" và đếm ngược, hết giờ tự mở chat với bot trong tab này. */
+  async copyAndCount(): Promise<void> {
+    await this.copy();
+    this.copyOk.set(this.copied());
+    this.stopCountdown();
+    this.countdown.set(ZaloLinkCardComponent.COUNTDOWN_SECONDS);
+    this.countTimer = setInterval(() => {
+      const left = (this.countdown() ?? 1) - 1;
+      this.countdown.set(left);
+      if (left <= 0) {
+        this.stopCountdown();
+        // Mở trong tab này: mở tab mới khi học sinh không bấm sẽ bị trình duyệt chặn
+        if (this.botUrl) window.location.href = this.botUrl;
+      }
+    }, 1000);
+  }
+
+  cancel(): void {
+    this.closeOverlay();
+    this.stopPolling();
+  }
+
+  private closeOverlay(): void {
+    this.stopCountdown();
+    this.countdown.set(null);
+    this.copied.set(false);
+    this.state.set('off');
+    this.lockScroll(false);
+  }
+
+  private stopCountdown(): void {
+    if (this.countTimer) clearInterval(this.countTimer);
+    this.countTimer = undefined;
+  }
+
+  /** Khóa cuộn trang phía sau khi màn hình phủ đang mở. */
+  private lockScroll(on: boolean): void {
+    document.body.style.overflow = on ? 'hidden' : '';
   }
 
   async start(): Promise<void> {
@@ -178,7 +306,10 @@ export class ZaloLinkCardComponent implements OnInit, OnDestroy {
     this.error.set('');
     try {
       this.code.set(await this.firestoreService.createZaloLinkCode(this.studentId));
+      this.countdown.set(null);
+      this.copied.set(false);
       this.state.set('code');
+      this.lockScroll(true);
       this.startPolling();
     } catch {
       this.error.set('Không tạo được mã, em thử lại nhé.');
@@ -213,6 +344,8 @@ export class ZaloLinkCardComponent implements OnInit, OnDestroy {
     const chat = await this.firestoreService.getZaloChat(this.studentId).catch(() => null);
     if (chat) {
       this.stopPolling();
+      this.stopCountdown();
+      this.lockScroll(false);
       this.state.set('on');
     }
   }

@@ -119,21 +119,24 @@ const withData = (extra) => fakeDb({
   ...extra,
 });
 
-test('lần đầu bấm nút đỏ: tin điểm (có lần nộp, Nhận xét chung dạng chữ) rồi tin nhận xét', async () => {
+test('lần đầu bấm nút đỏ: đúng 1 tin gồm dòng điểm, dòng cmt, Nhận xét chung dạng chữ, link', async () => {
   const r = recorder();
   const out = await notice(withData({}), r);
-  assert.equal(out.sent, 2);
+  assert.equal(out.sent, 1);
+  assert.equal(r.sent.length, 1);
   assert.equal(r.sent[0].chatId, 'chat1');
-  assert.match(r.sent[0].text, /^📝 Em vừa có điểm bài "Hàm số bậc hai" lần nộp 2: 8,5 điểm\./);
-  assert.match(r.sent[0].text, /Nhận xét chung: Tốt, xem lại/);
-  assert.ok(!r.sent[0].text.includes('\\('));
-  assert.match(r.sent[0].text, /xem lại x/);
-  assert.ok(r.sent[0].text.includes(`Bấm link để xem: ${APP}/student/results/sub1`));
-  assert.match(r.sent[1].text, /^💬 Trợ giảng Lê Duy đã có 1 cmt vào lần nộp 2 của bài "Hàm số bậc hai"\./);
-  assert.ok(!r.sent[1].text.includes('Sai dấu'));
+  assert.equal(r.sent[0].text, [
+    '📝 Em vừa có điểm bài "Hàm số bậc hai" lần nộp 2: 8,5 điểm.',
+    '💬 Em có 1 cmt mới của Trợ giảng Lê Duy.',
+    r.sent[0].text.split('\n')[2],
+    `Bấm link để xem: ${APP}/student/results/sub1`,
+  ].join('\n'));
+  assert.match(r.sent[0].text, /\nNhận xét chung: Tốt, xem lại x/);
+  assert.ok(!r.sent[0].text.includes('\('));
+  assert.ok(!r.sent[0].text.includes('Sai dấu'));
 });
 
-test('bấm lại không có gì mới: không gửi; có nhận xét mới: chỉ tin nhận xét; đổi điểm: chỉ tin điểm', async () => {
+test('bấm lại không có gì mới: không gửi; chỉ có cmt mới: tin cmt tự nêu bài; đổi điểm: tin điểm', async () => {
   const db = withData({});
   const r = recorder();
   await notice(db, r);
@@ -149,16 +152,16 @@ test('bấm lại không có gì mới: không gửi; có nhận xét mới: ch�
   const later = Date.parse('2026-11-02T03:05:00Z');
   r.sent.length = 0;
   assert.equal((await notice(db, r, later)).sent, 1);
-  assert.match(r.sent[0].text, /^💬 Trợ giảng (Đỗ Đạt, Lê Duy|Lê Duy, Đỗ Đạt) đã có 2 cmt vào/);
-  // Đổi điểm
+  assert.match(r.sent[0].text, /^💬 Em có 2 cmt mới của Trợ giảng (Đỗ Đạt, Lê Duy|Lê Duy, Đỗ Đạt) ở bài "Hàm số bậc hai" lần nộp 2\.\nBấm link để xem: /);
+  // Đổi điểm, không có cmt mới: chỉ dòng điểm (kèm Nhận xét chung), không có dòng cmt
   db.store.get('grades/g1').data.scoreValue = 9;
   db.store.get('grades/g1').data.gradedAt = '2026-11-02T03:05:00Z';
   r.sent.length = 0;
   assert.equal((await notice(db, r, later)).sent, 1);
-  assert.match(r.sent[0].text, /9 điểm/);
+  assert.match(r.sent[0].text, /^📝 Em vừa có điểm bài "Hàm số bậc hai" lần nộp 2: 9 điểm\.\nNhận xét chung: Nhận xét khác\nBấm link/);
 });
 
-test('không gửi: chưa bật Zalo, điểm cũ, nhận xét giả danh giáo viên không được tính', async () => {
+test('không gửi: chưa bật Zalo, điểm cũ; nhận xét giả danh giáo viên không được tính', async () => {
   const r = recorder();
   const { ['zaloChats/s1']: _, ...rest } = base;
   assert.equal((await notifySubmission('sub1', { db: fakeDb({ ...rest, 'grades/g1': base['grades/g1'] }), send: r.send, appUrl: APP, now: NOW })).reason, 'not-linked');
@@ -167,33 +170,29 @@ test('không gửi: chưa bật Zalo, điểm cũ, nhận xét giả danh giáo 
   await notice(db, r);
   assert.equal(r.sent.length, 1);
   assert.match(r.sent[0].text, /Em vừa có điểm/);
+  assert.ok(!r.sent[0].text.includes('💬'));
 });
 
-test('gửi lỗi thì trả lại trạng thái để lần bấm sau gửi lại', async () => {
+test('gửi lỗi thì trả lại trạng thái để lần bấm sau gửi lại cả tin', async () => {
   const db = withData({});
   assert.equal((await notice(db, { send: async () => false })).reason, 'send-failed');
   assert.equal(db.store.has('zaloState/sub1'), false);
-  // Tin điểm đi được, tin nhận xét lỗi: lần sau chỉ gửi lại tin nhận xét
-  let n = 0;
-  await notice(db, { send: async () => ++n === 1 });
   const r = recorder();
   assert.equal((await notice(db, r)).sent, 1);
-  assert.match(r.sent[0].text, /^💬/);
+  assert.match(r.sent[0].text, /^📝 Em vừa có điểm[^\n]*\n💬 Em có 1 cmt mới/);
 });
 
-test('định dạng: tên bài và điểm in đậm, điểm tô màu theo mức, Nhận xét chung nhãn đậm nội dung nghiêng', async () => {
+test('định dạng: tên bài, điểm, số cmt, tên trợ giảng in đậm; điểm tô màu; Nhận xét chung nhãn đậm nội dung nghiêng', async () => {
   const r = recorder();
   await notice(withData({}), r);
   const { text, styles } = r.sent[0];
   const at = (s) => styles.find((x) => text.slice(x.start, x.start + x.len) === s)?.st;
   assert.deepEqual(at('"Hàm số bậc hai"'), ['b']);
   assert.deepEqual(at('8,5 điểm'), ['b', 'c_15a85f']);
+  assert.deepEqual(at('1 cmt mới'), ['b']);
+  assert.deepEqual(at('Trợ giảng Lê Duy'), ['b']);
   assert.deepEqual(at('Nhận xét chung:'), ['b']);
   assert.ok(styles.some((x) => x.st.includes('i') && text.slice(x.start).startsWith('Tốt, xem lại')));
-  const c = r.sent[1];
-  const cat = (s) => c.styles.find((x) => c.text.slice(x.start, x.start + x.len) === s)?.st;
-  assert.deepEqual(cat('Trợ giảng Lê Duy'), ['b']);
-  assert.deepEqual(cat('1 cmt'), ['b']);
 });
 
 test('màu điểm: từ 8 xanh lá, 5 đến dưới 8 cam, dưới 5 đỏ', async () => {
@@ -207,7 +206,7 @@ test('màu điểm: từ 8 xanh lá, 5 đến dưới 8 cam, dưới 5 đỏ', a
 test('Chấm không điểm (điểm 0): báo đã được chấm, không ghi điểm, không tô màu', async () => {
   const r = recorder();
   await notice(withData({ 'grades/g1': { data: { submissionId: 'sub1', scoreValue: 0, comment: '', gradedAt: FRESH } } }), r);
-  assert.match(r.sent[0].text, /^📝 Bài "Hàm số bậc hai" lần nộp 2 của bạn đã được chấm\.\nBấm link để xem: /);
+  assert.match(r.sent[0].text, /^📝 Bài "Hàm số bậc hai" lần nộp 2 của em đã được chấm\.\n💬 Em có 1 cmt mới của Trợ giảng Lê Duy\.\nBấm link để xem: /);
   assert.ok(!r.sent[0].text.includes('điểm'));
   assert.ok(!r.sent[0].styles.some((x) => x.st.some((s) => s.startsWith('c_'))));
 });

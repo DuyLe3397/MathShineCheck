@@ -11,6 +11,7 @@ import {
   AttachmentDraft,
   ImageService,
   MAX_COMMENT_ATTACHMENTS,
+  rotateDataUrl,
 } from '../../services/image.service';
 import { AutoGrowDirective } from '../auto-grow.directive';
 import { AttachmentRatioDirective } from '../attachment-ratio.directive';
@@ -304,7 +305,13 @@ import { formulaEditorTarget } from '../math/formula-editor.component';
         <div class="att-error">{{ error() }}</div>
       }
     </div>
-    <attachment-lightbox [urls]="previewUrls()" [notes]="previewNotes()" [(index)]="previewIndex" />
+    <attachment-lightbox
+      [urls]="previewUrls()"
+      [notes]="previewNotes()"
+      [(index)]="previewIndex"
+      [rotatable]="true"
+      (rotate)="rotateDraft($event.index, $event.direction)"
+    />
   `,
 })
 export class CommentAttachmentsEditorComponent implements OnDestroy {
@@ -320,6 +327,16 @@ export class CommentAttachmentsEditorComponent implements OnDestroy {
   previewIndex = signal<number | null>(null);
   previewUrls = computed(() => this.items().map((d) => d.dataUrl));
   previewNotes = computed(() => this.items().map((d) => (d.note || '').trim()));
+
+  /** Xoay ảnh đang soạn / đang sửa; lưu khi gửi. Ảnh đã có mã thì bỏ mã để được lưu thành ảnh mới. */
+  async rotateDraft(i: number, direction: 1 | -1): Promise<void> {
+    const it = this.items()[i];
+    if (!it?.dataUrl) return;
+    try {
+      const dataUrl = await rotateDataUrl(it.dataUrl, direction);
+      this.items.update((list) => list.map((d, idx) => (idx === i ? { ...d, dataUrl, imageId: undefined } : d)));
+    } catch {}
+  }
 
   private pressTimer?: ReturnType<typeof setTimeout>;
   private pending: { index: number; el: HTMLElement; pointerId: number; mouse: boolean } | null =
