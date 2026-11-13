@@ -10,12 +10,16 @@ cham.md:
 
 Vị trí: ảnh (x; y) — chỗ vẽ ✓/✘, tỉ lệ 0–1 theo chiều rộng / chiều cao ảnh.
 cham.md cũ còn cột Khoanh thứ 6 thì cột đó bị bỏ qua (giáo viên đã bỏ vòng khoanh).
-Dòng "Bình luận: không" (giáo viên chọn không nhận xét): không có mục "## Ảnh", không đăng bình luận nào.
-Còn lại, mỗi ảnh có câu ✘ đúng một đoạn (một bình luận), nhắc tên mọi câu ✘ của ảnh đó (vd. "Câu 1, câu 2 và câu 3
-em chưa đúng, em kiểm tra lại nhé"); ảnh của một câu là ảnh ghi ở cột Vị trí.
+Dòng đầu "Bình luận: <gợi ý | chỉ chỗ sai | không>" là chế độ giáo viên chọn.
+- không: không có mục "## Ảnh", không đăng bình luận nào.
+- chỉ chỗ sai: mỗi ảnh có câu ✘ đúng một đoạn (một bình luận), nhắc tên mọi câu ✘ của ảnh đó (vd. "Câu 1, câu 2 và
+  câu 3 em chưa đúng, em kiểm tra lại nhé").
+- gợi ý: không gộp, mỗi câu ✘ một đoạn riêng (một bình luận) mở đầu bằng tên câu đó ("Câu 7 em …").
+Ảnh của một câu là ảnh ghi ở cột Vị trí.
 Nhãn nhiều tầng (P2.II.6b) không được chép nguyên vào bình luận: học sinh đọc "Phần 2 câu 6b" (bỏ mục La Mã),
-nhiều câu cùng phần thì "Phần 2 câu 6b, 8a và 8b".
+nhiều câu cùng phần thì "Phần 2 câu 6b, câu 8a và câu 8b": chữ "câu" đứng trước mỗi số, viết "câu 6b, 8a" thì báo THIẾU.
 Bình luận không được có dấu gạch (-, –, —) ngoài công thức \\(…\\): đọc như máy viết.
+Bình luận xưng "anh", gọi học sinh là "em": còn "thầy", "cô", "tôi" thì báo THIẾU.
 
 Đối chiếu đề: dòng "Danh sách câu: I.1, I.2, …" của <bài tập>/dap-an.md là mọi câu được chấm (câu ở dòng
 "Bỏ không chấm" không có trong đó); bảng phải có đủ và đúng các nhãn đó (câu không làm ghi —), nên câu bị bỏ
@@ -23,7 +27,10 @@ không có dấu, không tính điểm, không bị nhắc là còn thiếu.
 Lịch sử: Lần nộp <học sinh>-lan<N> được so với cham.md đã lưu của các Lần nộp trước cùng học sinh (lan1 … lan<N-1>),
 không chấm lại lần nào: câu đã sửa, chưa sửa, chưa làm lại, mới sai, và câu chưa làm lần nào (còn thiếu).
 Có nhận xét thì script tự thêm câu nhắc câu còn thiếu và câu chưa làm lại vào cuối bình luận của ảnh cuối
-(người chấm không viết phần này, không cần biết lịch sử).
+(người chấm không viết phần này, không cần biết lịch sử). Dòng "Nhắc câu thiếu: không" (giáo viên chỉ muốn chấm câu
+học sinh đã làm) thì không thêm câu nhắc đó.
+Nhận xét chỉ gợi hướng, không nói đáp án: đoạn của ảnh có câu ✘ mà chứa đáp số đúng của câu đó (theo dap-an.md:
+đáp án một kết quả: số từ hai chữ số, số thập phân, công thức, dương/âm vô cùng) thì báo THIẾU.
 
 parse(text, n_images) → (data, problems); problems rỗng là đọc được hết.
 load(d) thêm đối chiếu đề và data['lichSu']; history_line(h) là dòng tóm tắt lịch sử cho giáo viên.
@@ -37,11 +44,18 @@ from chuan_hoa import fix_text  # noqa: E402
 
 SPOT = re.compile(r'(\d+)\s*\(([^)]*)\)')
 NO_COMMENTS = re.compile(r'^Bình luận:\s*không\s*$', re.M | re.I)
+MODE = re.compile(r'^Bình luận:\s*(gợi ý|chỉ chỗ sai|không)\s*$', re.M | re.I)
+NO_REMINDER = re.compile(r'^Nhắc câu thiếu:\s*không\s*$', re.M | re.I)
 FORMULA = re.compile(r'\\\(.*?\\\)', re.S)
 DASH = re.compile(r'[-‐‑‒–—―]')
+BARE_LIST = re.compile(r'(?i)(?<!\w)câu\s+\d+\w*\s*(?:,|và|đến)\s*\d+\w*')  # "câu 6b, 8a": thiếu chữ "câu"
+SELF = re.compile(r'(?<!\w)(thầy|cô|tôi)(?!\w)', re.I)  # giáo viên xưng "anh" với học sinh
 ATTEMPT = re.compile(r'(.+)-lan(\d+)')
 EXAM_LABELS = re.compile(r'^Danh sách câu:\s*(.+)$', re.M)
 SUB = re.compile(r'(\d+)([a-z]?)', re.I)
+SINGLE = re.compile(r'\s*`?(?:\\\(((?:(?!\\\)).)+)\\\)|(-?\d+(?:[.,]\d+)?))`?\s*(?:\(.*)?')
+INFINITY = {'+\\infty': 'dương vô cùng', '-\\infty': 'âm vô cùng'}
+NAMES = re.compile(r'(?i)\b(?:câu|phần)\s*\d+\w*(?:\s*(?:,|và|đến)\s*(?:câu\s*)?\d+\w*)*')
 
 
 def num(s: str) -> float:
@@ -89,7 +103,8 @@ def and_list(items: list[str]) -> str:
 
 
 def names(cs: list[str], all_labels: list[str]) -> str:
-    """Gọi gọn một nhóm câu cho học sinh: "Phần I câu 6, 7 và 9, Phần III câu 1 đến 5". Thiếu mọi ý a, b, c… của
+    """Gọi một nhóm câu cho học sinh, chữ "câu" đứng trước mỗi số như giáo viên viết:
+    "Phần I câu 6, câu 7 và câu 9, Phần III câu 1 đến câu 5". Thiếu mọi ý a, b, c… của
     một câu thì gọi cả câu; từ ba câu liền nhau thì gọi khoảng."""
     def head(c: str) -> str:
         return c.rsplit('.', 1)[0] if '.' in c else ''
@@ -110,11 +125,11 @@ def names(cs: list[str], all_labels: list[str]) -> str:
             j = i
             while isinstance(items[i], int) and j + 1 < len(items) and items[j + 1] == items[j] + 1:
                 j += 1
-            words += [f'{items[i]} đến {items[j]}'] if j - i >= 2 else [str(x) for x in items[i:j + 1]]
+            words += [f'câu {items[i]} đến câu {items[j]}'] if j - i >= 2 else [f'câu {x}' for x in items[i:j + 1]]
             i = j + 1
         part = re.fullmatch(r'P(\d+)', key, re.I)
         prefix = f'Phần {part[1]} ' if part else f'Phần {key} ' if key and len(groups) > 1 else ''
-        out.append(f'{prefix}câu {and_list(words)}')
+        out.append(prefix + and_list(words))
     return ', '.join(out)
 
 
@@ -122,10 +137,11 @@ def reminder(h: dict, all_labels: list[str]) -> str:
     """Câu nhắc học sinh các câu chưa làm, script tự thêm vào cuối bình luận ảnh cuối."""
     said = []
     if h['conThieu']:
-        said.append(f"Em còn {names(h['conThieu'], all_labels)} chưa làm, em làm bổ sung nhé")
+        said.append(f"Em còn {names(h['conThieu'], all_labels)}, em làm bổ sung nhé")
     if h['chuaLamLai']:
         s = names(h['chuaLamLai'], all_labels)
-        said.append(f'{s[0].upper()}{s[1:]} lần trước em chưa đúng mà lần này em chưa làm lại, em sửa luôn nha')
+        those = 'các câu đó' if re.search(r',| và | đến ', s) else 'câu đó'
+        said.append(f'{s[0].upper()}{s[1:]} lần trước em chưa sửa lại, em kiểm tra lại {those} nhé')
     return '. '.join(said)
 
 
@@ -182,6 +198,7 @@ def parse(text: str, n_images: int) -> tuple[dict, list[str]]:
                  for p in re.split(r'\n\s*\n', m[2]) if p.strip()]
         if paras:
             comments[int(m[1])] = paras
+    mode = (m := MODE.search(text)) and m[1].lower()
     if NO_COMMENTS.search(text):
         if comments:
             problems.append('đã ghi "Bình luận: không" thì bỏ hết các mục ## Ảnh <i>')
@@ -192,16 +209,84 @@ def parse(text: str, n_images: int) -> tuple[dict, list[str]]:
         if raw := sorted({c for c in labels if '.' in c and any(has_word(c, s) for s in said.values())}):
             problems.append('nhận xét còn chép nhãn bảng, học sinh khó đọc: '
                             + ', '.join(f'{c} → "{readable(c)}"' for c in raw))
-        if many := sorted(i for i, paras in comments.items() if len(paras) > 1):
+        if not mode:
+            problems.append('dòng đầu cham.md phải ghi chế độ: "Bình luận: gợi ý", "Bình luận: chỉ chỗ sai" hoặc "Bình luận: không"')
+        elif mode == 'gợi ý':
+            problems += per_question(comments, wrong)
+        elif many := sorted(i for i, paras in comments.items() if len(paras) > 1):
             problems.append('mỗi ảnh chỉ một đoạn nhận xét (gộp các câu sai của ảnh vào một đoạn, không để dòng trống): ảnh '
                             + ', '.join(map(str, many)))
+    if bare := sorted({m[0] for paras in comments.values() for p in paras for m in BARE_LIST.finditer(FORMULA.sub('', p))}):
+        problems.append('chữ "câu" phải đứng trước mỗi số ("câu 13d, câu 17 và câu 18", "câu 13 đến câu 17"), đang viết: '
+                        + ', '.join(f'"{b}"' for b in bare))
+    if wrong_self := sorted({w.lower() for paras in comments.values() for p in paras
+                             for w in SELF.findall(FORMULA.sub('', p))}):
+        problems.append('nhận xét xưng "anh" (gọi học sinh là "em"), không xưng: ' + ', '.join(wrong_self))
     if dashed := sorted(i for i, paras in comments.items() if any(DASH.search(FORMULA.sub('', p)) for p in paras)):
         problems.append('nhận xét ảnh ' + ', '.join(map(str, dashed)) + ' có dấu gạch (-, –, —): viết lại bằng dấu phẩy, '
                         'dấu hai chấm hoặc tách câu; dấu trừ thì đặt trong \\(…\\)')
 
     data = {'diem': total, 'toiDa': max_total, 'dung': count['✓'], 'sai': count['✘'], 'boTrong': count['—'],
-            'dau': marks, 'binhLuan': comments, 'hang': rows, 'coBinhLuan': not NO_COMMENTS.search(text)}
+            'dau': marks, 'binhLuan': comments, 'hang': rows, 'coBinhLuan': not NO_COMMENTS.search(text),
+            'saiAnh': dict(wrong), 'cheDo': mode, 'nhacThieu': not NO_REMINDER.search(text)}
     return data, problems
+
+
+def per_question(comments: dict[int, list[str]], wrong: list[tuple[str, int]]) -> list[str]:
+    """Chế độ gợi ý: mỗi câu ✘ một đoạn riêng (một bình luận) trong mục ảnh của nó, mở đầu bằng tên câu đó."""
+    problems = []
+    for i in sorted({j for _, j in wrong}):
+        names_here = [readable(c).lower() for c, j in wrong if j == i]
+        paras = comments.get(i, [])
+        opens = [next((n for n in set(names_here) if re.match(rf'{re.escape(n)}(?!\w)', p.lower())), None) for p in paras]
+        if None in opens:
+            problems.append(f'ảnh {i}: chế độ gợi ý mỗi đoạn là một câu ✘, mở đầu bằng tên câu đó (vd. "Câu 7 em …"); '
+                            f'đoạn {opens.index(None) + 1} không mở đầu như vậy')
+        for n in sorted(set(names_here)):
+            if (got := opens.count(n)) != (need := names_here.count(n)):
+                problems.append(f'ảnh {i}: "{n}" cần đúng {need} đoạn riêng, đang có {got} '
+                                '(chế độ gợi ý không gộp câu, mỗi câu ✘ một đoạn cách nhau một dòng trống)')
+    return problems
+
+
+def answers(d: Path) -> dict[str, str]:
+    """Đáp án từng câu trong dap-an.md: cột Đáp án của bảng, hoặc dòng "Kết quả:" dưới "### <nhãn>"."""
+    f = d.parent / 'dap-an.md'
+    if not f.exists():
+        return {}
+    out, label = {}, None
+    for line in f.read_text(encoding='utf-8').splitlines():
+        if line.startswith('|'):
+            cells = [c.strip().strip('`') for c in line.strip().strip('|').split('|')]
+            if len(cells) >= 2:
+                out.setdefault(cells[0], cells[1])
+        elif m := re.match(r'#{2,4}\s*(\S+)', line):
+            label = m[1]
+        elif label and (m := re.match(r'\s*Kết quả:\s*(.+)', line)):
+            out.setdefault(label, m[1])
+    return out
+
+
+def norm(s: str) -> str:
+    return re.sub(r'\s+|`', '', s.replace('{,}', ',').replace('\\dfrac', '\\frac').replace('\\tfrac', '\\frac'))
+
+
+def leaked(answer: str, text: str) -> str | None:
+    """Đáp số đúng lộ ra trong nhận xét. Chỉ xét đáp án một kết quả: một số hoặc một công thức (vế phải nếu có
+    dấu =), có thể kèm ghi chú trong ngoặc. Đáp án chữ (A, Đúng…), đáp án nhiều phần, số một chữ số không xét:
+    dễ trùng số liệu của đề hay phần em đã làm đúng."""
+    m = SINGLE.fullmatch(answer.replace('{,}', ','))
+    if not m:
+        return None
+    key = norm(m[1] or m[2]).split('=')[-1]
+    plain = NAMES.sub('', text).replace('{,}', ',')  # tên câu ("câu 13, 14 và 15") không phải đáp số
+    formulas = norm(''.join(FORMULA.findall(plain)))
+    if word := INFINITY.get(key):
+        return word if word in plain.lower() or key in formulas else None
+    if re.fullmatch(r'-?\d+(?:[.,]\d+)?', key):
+        n = key.lstrip('-')
+        return key if len(n) >= 2 and re.search(rf'(?<![\d,.]){re.escape(n)}(?!\d|[,.]\d)', plain) else None
+    return f'\\({key}\\)' if len(key) >= 4 and key in formulas else None
 
 
 def exam_labels(d: Path) -> list[str]:
@@ -267,10 +352,16 @@ def load(d: Path) -> tuple[dict, list[str]]:
                             + ', '.join(lack))
         if extra := [c for c in have if c not in labels]:
             problems.append('nhãn không có trong "Danh sách câu" của dap-an.md (dùng đúng nhãn đó): ' + ', '.join(extra))
+    if data['coBinhLuan']:
+        key = answers(d)
+        if leaks := [f'{readable(c)} lộ "{x}"' for c, i in data['saiAnh'].items() if c in key
+                     and (x := leaked(key[c], '\n'.join(data['binhLuan'].get(i, []))))]:
+            problems.append('nhận xét không được nói đáp án đúng, chỉ gợi hướng để học sinh tự làm ra (bỏ phép tính ra '
+                            'kết quả; nếu đó là số liệu của đề thì nói khác đi, không nêu số đó): ' + ', '.join(leaks))
     h = data['lichSu'] = history(d, data['hang'])
-    if data['coBinhLuan'] and (note := reminder(h, labels or [c for c, _ in data['hang']])):
+    if data['coBinhLuan'] and data['nhacThieu'] and (note := reminder(h, labels or [c for c, _ in data['hang']])):
         paras = data['binhLuan'].setdefault(max(n_images, 1), [])
-        if paras:
+        if paras and data['cheDo'] != 'gợi ý':  # chế độ gợi ý: câu nhắc là một bình luận riêng
             paras[-1] += ('. ' if paras[-1][-1:] not in '.?!' else ' ') + note
         else:
             paras.append(note)

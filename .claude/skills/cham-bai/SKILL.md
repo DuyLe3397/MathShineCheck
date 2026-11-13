@@ -52,7 +52,7 @@ Lấy ứng viên file: `python .claude/skills/cham-bai/scripts/ung_vien.py` (in
 
 Câu nào thiếu hoặc sai thì hỏi lại **chỉ câu đó**, nêu lý do trong câu hỏi (vd. "Đáp án thiếu câu 7 và 9b, gõ đáp án hai câu này"), rồi dừng chờ. Đủ hết thì nhắc lại một dòng (đề, đáp án, phạm vi chấm, số bài, ảnh đã xoay, chế độ nhận xét) rồi chạy tiếp, không xin xác nhận.
 
-Chế độ nhận xét truyền cho người chấm: `gợi ý`, `chỉ chỗ sai` hoặc `không`.
+Chế độ nhận xét truyền cho người chấm: `gợi ý` (mỗi câu sai một bình luận riêng, chỉ gợi hướng để học sinh tự sửa, không giải ra đáp án), `chỉ chỗ sai` (gộp mỗi ảnh một bình luận) hoặc `không`.
 
 ## 1. Lấy bài
 
