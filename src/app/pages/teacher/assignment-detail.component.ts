@@ -1,4 +1,4 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, HostListener, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
@@ -10,6 +10,7 @@ import { RefreshButtonComponent } from '../../shared/components/refresh-button.c
 import { MathTextComponent } from '../../shared/math/math-text.component';
 import { Assignment, Student, Submission, Grade } from '../../models';
 import { firstValueFrom, forkJoin } from 'rxjs';
+import { recallFocusSubmission, rememberFocusSubmission } from '../../shared/focus-submission';
 
 interface StudentSubmissionRow {
   student: Student;
@@ -231,6 +232,14 @@ interface StudentSubmissionRow {
         }
       }
 
+      /* Lần nộp đang chọn / vừa chấm: viền xanh (↑ ↓ dời, Enter hoặc → mở chấm) */
+      tr.row-selected {
+        outline: 2px solid #2563eb;
+        outline-offset: -2px;
+      }
+      tr.row-selected td {
+        background: #eff6ff;
+      }
       .table {
         width: 100%;
         border-collapse: collapse;
@@ -429,6 +438,8 @@ interface StudentSubmissionRow {
                 <tr
                   *ngFor="let row of rows"
                   [attr.id]="row.submission ? 'row-' + row.submission.id : null"
+                  [class.row-selected]="!!row.submission && row.submission.id === selectedId"
+                  (click)="selectRow(row, $event)"
                 >
                   <td>
                     <strong>{{ row.student.fullName }}</strong>
@@ -577,11 +588,60 @@ export class AssignmentDetailComponent implements OnInit {
     this.scrollToFocus();
   }
 
-  /** Vừa chấm xong ở trang chấm bài (?focus=<mã Lần nộp>): cuộn tới dòng đó. */
+  /** Lần nộp đang chọn (viền xanh): lần nộp vừa thoát ra từ trang chấm, hoặc chọn bằng ↑ ↓ / bấm chuột. */
+  selectedId: string | null = null;
+
+  /** Quay về từ trang chấm (?focus=… hoặc lần nộp vừa mở chấm, kể cả bấm Back): khoanh và cuộn dòng đó ra giữa. */
   private scrollToFocus(): void {
-    const focus = this.route.snapshot.queryParamMap.get('focus');
-    if (!focus) return;
-    setTimeout(() => document.getElementById('row-' + focus)?.scrollIntoView({ block: 'center' }));
+    const focus = this.route.snapshot.queryParamMap.get('focus') || recallFocusSubmission(this.assignmentId);
+    if (!focus || !this.rows.some((r) => r.submission?.id === focus)) return;
+    this.selectedId = focus;
+    this.scrollToSelected();
+  }
+
+  /** center: quay về từ trang chấm; nearest: dời bằng ↑ ↓ (chỉ cuộn khi dòng sắp ra khỏi màn hình). */
+  private scrollToSelected(block: ScrollLogicalPosition = 'center'): void {
+    const id = this.selectedId;
+    if (id) setTimeout(() => document.getElementById('row-' + id)?.scrollIntoView({ block }));
+  }
+
+  private select(id: string): void {
+    this.selectedId = id;
+    rememberFocusSubmission(this.assignmentId, id);
+  }
+
+  /** Bấm chuột vào dòng (ngoài các nút) chỉ chọn, không mở. Dòng Chưa nộp không chọn. */
+  selectRow(row: StudentSubmissionRow, e: MouseEvent): void {
+    if (!row.submission || (e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+    this.select(row.submission.id);
+  }
+
+  /** ↑ ↓ dời viền xanh giữa các lần nộp (bỏ qua Chưa nộp); Enter hoặc → mở chấm lần nộp đang chọn. */
+  @HostListener('document:keydown', ['$event'])
+  onKey(e: KeyboardEvent): void {
+    if (!['ArrowUp', 'ArrowDown', 'ArrowRight', 'Enter'].includes(e.key)) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || this.loading) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, button, a, [contenteditable="true"], math-field')) return;
+    const ids = this.rows.filter((r) => r.submission).map((r) => r.submission!.id);
+    if (!ids.length) return;
+    const at = this.selectedId ? ids.indexOf(this.selectedId) : -1;
+    if (e.key === 'Enter' || e.key === 'ArrowRight') {
+      if (at < 0) return;
+      e.preventDefault();
+      this.gradeSubmission(ids[at]);
+      return;
+    }
+    e.preventDefault();
+    let next: string;
+    if (at < 0) {
+      // Chưa chọn: lấy bài vàng "Đã nộp" đầu tiên, không có thì dòng có bài đầu tiên
+      next = this.rows.find((r) => r.submission && r.status === 'Đã nộp')?.submission!.id ?? ids[0];
+    } else {
+      next = ids[Math.max(0, Math.min(ids.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))];
+    }
+    this.select(next);
+    this.scrollToSelected('nearest');
   }
 
   /** Tải bài tập cùng học sinh, Lần nộp và điểm của bài (3 query song song); giữ bảng cũ trong lúc tải. */

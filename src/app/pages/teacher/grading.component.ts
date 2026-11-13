@@ -19,6 +19,7 @@ import { CommentAttachmentsComponent } from '../../shared/components/comment-att
 import { CommentAttachmentsEditorComponent } from '../../shared/components/comment-attachments-editor.component';
 import { AutoGrowDirective } from '../../shared/auto-grow.directive';
 import { EnterSendDirective, isDesktop } from '../../shared/enter-send.directive';
+import { rememberFocusSubmission } from '../../shared/focus-submission';
 import { RefreshButtonComponent } from '../../shared/components/refresh-button.component';
 import { MathTextComponent } from '../../shared/math/math-text.component';
 import { FormulaButtonComponent } from '../../shared/math/formula-button.component';
@@ -814,7 +815,7 @@ import { firstValueFrom } from 'rxjs';
             </button>
           </div>
           @if (navWarn()) {
-            <div class="nav-warn">Còn nhận xét chưa gửi, gửi hoặc xóa trước khi chuyển ảnh</div>
+            <div class="nav-warn">Còn nhận xét chưa gửi, gửi hoặc xóa trước khi chuyển ảnh hoặc thoát</div>
           }
           <formula-preview [field]="newCommentField" [text]="newCommentText" />
           <comment-attachments-editor #composer [(items)]="commentDrafts" />
@@ -1025,6 +1026,7 @@ studentName = '';
       return;
     }
     this.submission = submission;
+    rememberFocusSubmission(submission.assignmentId, submission.id);
     this.totalPages = submission.imageIds.length;
     this.currentPage = 0;
 
@@ -1454,7 +1456,8 @@ studentName = '';
       const turn = e.key === 'ArrowUp' || e.key === 'ArrowDown';
       if (!turn) {
         const atEdge = dir < 0 ? this.currentPage === 0 : this.currentPage >= this.totalPages - 1;
-        if (atEdge) return;
+        // Ảnh cuối nhấn → thì thôi; ảnh đầu nhấn ← thì thoát về Chi tiết bài tập
+        if (atEdge && dir > 0) return;
         if (this.newCommentText.trim() || this.commentDrafts().length) {
           this.navWarn.set(true);
           clearTimeout(this.navWarnTimer);
@@ -1463,6 +1466,10 @@ studentName = '';
         }
       }
       if (this.drawingMode && this.canUndo()) await this.saveDraw(false);
+      if (!turn && dir < 0 && this.currentPage === 0) {
+        this.goBack();
+        return;
+      }
       if (turn) {
         await this.rotateImage(dir);
       } else {
@@ -1607,8 +1614,8 @@ studentName = '';
     }
   }
 
-  /** focusSubmissionId: Chi tiết bài tập tự cuộn tới dòng Lần nộp đó. */
-  goBack(focusSubmissionId?: string): void {
+  /** Về Chi tiết bài tập; trang đó cuộn tới và khoanh viền xanh dòng Lần nộp đang chấm. */
+  goBack(focusSubmissionId = this.submission?.id): void {
     if (this.submission) {
       this.router.navigate(
         ['/teacher/assignments', this.submission.assignmentId],
