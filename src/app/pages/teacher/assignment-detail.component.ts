@@ -616,7 +616,7 @@ export class AssignmentDetailComponent implements OnInit {
     this.select(row.submission.id);
   }
 
-  /** ↑ ↓ dời viền xanh giữa các lần nộp (bỏ qua Chưa nộp); Enter hoặc → mở chấm lần nộp đang chọn. */
+  /** ↑ ↓ dời viền xanh giữa các lần nộp (bỏ qua Chưa nộp, vòng đầu ↔ cuối); Enter hoặc → mở chấm lần nộp đang chọn. */
   @HostListener('document:keydown', ['$event'])
   onKey(e: KeyboardEvent): void {
     if (!['ArrowUp', 'ArrowDown', 'ArrowRight', 'Enter'].includes(e.key)) return;
@@ -638,7 +638,8 @@ export class AssignmentDetailComponent implements OnInit {
       // Chưa chọn: lấy bài vàng "Đã nộp" đầu tiên, không có thì dòng có bài đầu tiên
       next = this.rows.find((r) => r.submission && r.status === 'Đã nộp')?.submission!.id ?? ids[0];
     } else {
-      next = ids[Math.max(0, Math.min(ids.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))];
+      // Vòng lại: ↑ ở lần nộp đầu xuống lần nộp cuối, ↓ ở lần nộp cuối lên lần nộp đầu
+      next = ids[(at + (e.key === 'ArrowDown' ? 1 : -1) + ids.length) % ids.length];
     }
     this.select(next);
     this.scrollToSelected('nearest');
