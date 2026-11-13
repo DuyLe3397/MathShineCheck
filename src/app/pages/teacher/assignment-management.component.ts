@@ -1,4 +1,10 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, HostListener, inject, OnInit } from '@angular/core';
+import {
+  recallFocusAssignment,
+  recallFocusGroup,
+  rememberFocusAssignment,
+  rememberFocusGroup,
+} from '../../shared/focus-submission';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
@@ -362,6 +368,14 @@ import { MathPlainPipe } from '../../shared/math/math-plain.pipe';
           min-width: 100%;
         }
       }
+      /* Bài tập đang khoanh: viền xanh (↑ ↓ dời, Enter hoặc → mở) */
+      tr.row-selected {
+        outline: 2px solid #2563eb;
+        outline-offset: -2px;
+      }
+      tr.row-selected td {
+        background: #eff6ff;
+      }
     `,
   ],
   template: `
@@ -499,7 +513,12 @@ import { MathPlainPipe } from '../../shared/math/math-plain.pipe';
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let a of assignments">
+                <tr
+                  *ngFor="let a of assignments"
+                  [attr.id]="'asg-' + a.id"
+                  [class.row-selected]="a.id === selectedAssignmentId"
+                  (click)="selectRow(a, $event)"
+                >
                   <td>
                     <strong>{{ a.title }}</strong>
                   </td>
@@ -617,13 +636,62 @@ export class AssignmentManagementComponent implements OnInit {
       this.userSubject = profile.subject || '';
     }
 
-    this.firestoreService.getClasses().subscribe((classesData) => {
-      this.classes = classesData;
-    });
+    this.restoreSelection();
+  }
 
-    this.firestoreService.getAllGroups().subscribe((groupsData) => {
-      this.allGroups = groupsData;
-    });
+  /** Bài tập đang khoanh viền xanh (bài vừa xem, hoặc chọn bằng ↑ ↓ / bấm chuột). */
+  selectedAssignmentId: string | null = null;
+
+  /** Tải lớp, nhóm rồi tự chọn lại Nhóm của bài vừa xem (hoặc nhóm chọn lần trước) và khoanh bài đó. */
+  private async restoreSelection(): Promise<void> {
+    const [classes, groups] = await Promise.all([
+      firstValueFrom(this.firestoreService.getClasses()),
+      firstValueFrom(this.firestoreService.getAllGroups()),
+    ]);
+    this.classes = classes;
+    this.allGroups = groups;
+    const group = groups.find((g) => g.id === recallFocusGroup());
+    if (!group || this.selectedGroupId) return;
+    this.selectedClassId = group.classId;
+    this.filteredGroups = groups.filter((g) => g.classId === group.classId);
+    this.selectedGroupId = group.id;
+    this.selectedAssignmentId = recallFocusAssignment();
+    this.loadAssignments(true);
+  }
+
+  private scrollToSelected(block: ScrollLogicalPosition): void {
+    const id = this.selectedAssignmentId;
+    if (id) setTimeout(() => document.getElementById('asg-' + id)?.scrollIntoView({ block }));
+  }
+
+  private select(a: Assignment): void {
+    this.selectedAssignmentId = a.id;
+    rememberFocusAssignment(a.id, a.groupId || this.selectedGroupId);
+  }
+
+  /** Bấm chuột vào dòng (ngoài các nút) chỉ chọn, không mở. */
+  selectRow(a: Assignment, e: MouseEvent): void {
+    if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+    this.select(a);
+  }
+
+  /** ↑ ↓ dời viền xanh (dừng ở đầu/cuối); Enter hoặc → mở Chi tiết bài tập của bài đang khoanh, ngay trong tab này. */
+  @HostListener('document:keydown', ['$event'])
+  onKey(e: KeyboardEvent): void {
+    if (!['ArrowUp', 'ArrowDown', 'ArrowRight', 'Enter'].includes(e.key)) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || this.loading) return;
+    if (this.deleteTarget || this.renameTarget || !this.assignments.length) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, button, a, [contenteditable="true"], math-field')) return;
+    const at = this.assignments.findIndex((a) => a.id === this.selectedAssignmentId);
+    e.preventDefault();
+    if (e.key === 'Enter' || e.key === 'ArrowRight') {
+      if (at >= 0) this.router.navigate(['/teacher/assignments', this.assignments[at].id]);
+      return;
+    }
+    const next = at < 0 ? 0 : Math.max(0, Math.min(this.assignments.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
+    this.select(this.assignments[next]);
+    this.scrollToSelected('nearest');
   }
 
   onClassChange(): void {
@@ -639,10 +707,12 @@ export class AssignmentManagementComponent implements OnInit {
   }
 
   onGroupChange(): void {
+    this.selectedAssignmentId = null;
     if (!this.selectedGroupId) {
       this.assignments = [];
       return;
     }
+    rememberFocusGroup(this.selectedGroupId);
     this.loadAssignments();
   }
 
@@ -653,7 +723,8 @@ export class AssignmentManagementComponent implements OnInit {
     );
   };
 
-  loadAssignments(): void {
+  /** focus: tải xong thì cuộn bài đang khoanh ra giữa (khi quay về trang này). */
+  loadAssignments(focus = false): void {
     this.loading = true;
     this.firestoreService
       .getAssignmentsByGroup(this.selectedGroupId)
@@ -661,6 +732,8 @@ export class AssignmentManagementComponent implements OnInit {
         next: (data) => {
           this.assignments = data;
           this.loading = false;
+          if (!data.some((a) => a.id === this.selectedAssignmentId)) this.selectedAssignmentId = null;
+          if (focus) this.scrollToSelected('center');
         },
         error: () => {
           this.loading = false;
@@ -698,6 +771,8 @@ export class AssignmentManagementComponent implements OnInit {
   }
 
   viewDetail(assignmentId: string): void {
+    const a = this.assignments.find((x) => x.id === assignmentId);
+    if (a) this.select(a);
     const url = this.router.createUrlTree(['/teacher/assignments', assignmentId]).toString();
     window.open(url, '_blank');
   }

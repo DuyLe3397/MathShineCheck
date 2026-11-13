@@ -10,7 +10,11 @@ import { RefreshButtonComponent } from '../../shared/components/refresh-button.c
 import { MathTextComponent } from '../../shared/math/math-text.component';
 import { Assignment, Student, Submission, Grade } from '../../models';
 import { firstValueFrom, forkJoin } from 'rxjs';
-import { recallFocusSubmission, rememberFocusSubmission } from '../../shared/focus-submission';
+import {
+  recallFocusSubmission,
+  rememberFocusAssignment,
+  rememberFocusSubmission,
+} from '../../shared/focus-submission';
 
 interface StudentSubmissionRow {
   student: Student;
@@ -619,10 +623,16 @@ export class AssignmentDetailComponent implements OnInit {
   /** ↑ ↓ dời viền xanh giữa các lần nộp (bỏ qua Chưa nộp, vòng đầu ↔ cuối); Enter hoặc → mở chấm lần nộp đang chọn. */
   @HostListener('document:keydown', ['$event'])
   onKey(e: KeyboardEvent): void {
-    if (!['ArrowUp', 'ArrowDown', 'ArrowRight', 'Enter'].includes(e.key)) return;
+    if (!['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft', 'Enter'].includes(e.key)) return;
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || this.loading) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, select, button, a, [contenteditable="true"], math-field')) return;
+    // ← về trang Bài tập (trang đó tự chọn lại Lớp → Nhóm và khoanh bài này)
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      this.router.navigate(['/teacher/assignments']);
+      return;
+    }
     const ids = this.rows.filter((r) => r.submission).map((r) => r.submission!.id);
     if (!ids.length) return;
     const at = this.selectedId ? ids.indexOf(this.selectedId) : -1;
@@ -650,6 +660,7 @@ export class AssignmentDetailComponent implements OnInit {
     const assignment = await this.firestoreService.getAssignment(this.assignmentId);
     if (!assignment) return;
     this.assignment = assignment;
+    rememberFocusAssignment(this.assignmentId, assignment.groupId);
 
     const [students, submissions, grades] = await firstValueFrom(
       forkJoin([
