@@ -928,8 +928,8 @@ import { firstValueFrom } from 'rxjs';
           <button (click)="rotateImage(-1)">↺ Xoay -90°</button>
           <button (click)="clearDraw()">Xóa hết</button>
           <div class="sep"></div>
-          <button class="btn-save-draw" (click)="saveDraw()">💾 Lưu</button>
-          <button class="btn-close-draw" (click)="closeDraw()">✕ Đóng</button>
+          <button class="btn-save-draw" (click)="saveDraw()" title="Lưu (Enter)">💾 Lưu</button>
+          <button class="btn-close-draw" (click)="closeDraw()" title="Đóng (Esc)">✕ Đóng</button>
         </div>
         <div class="draw-canvas-wrap">
           <canvas #baseCanvas></canvas>
@@ -1172,6 +1172,11 @@ studentName = '';
   closeDraw(): void {
     this.drawingMode = false;
     this.ctx = null;
+    // Nét chưa lưu bị bỏ khi đóng: xoá lịch sử Undo/Redo để lần mở sau bắt đầu sạch
+    this.undoStack = [];
+    this.redoStack = [];
+    this.canUndo.set(false);
+    this.canRedo.set(false);
   }
 
   private initDrawCanvas(): void {
@@ -1441,6 +1446,29 @@ studentName = '';
    * Phím tắt trang chấm (máy tính): ← → chuyển ảnh, ↑ xoay 90° ngược chiều kim đồng hồ, ↓ xoay cùng chiều (lưu ngay).
    * Chế độ Vẽ: có nét vẽ chưa lưu thì lưu trước. Không chạy khi đang gõ trong ô hoặc đang mở màn hình xem ảnh.
    */
+  /**
+   * Chế độ Vẽ: Enter = 💾 Lưu (chưa vẽ nét nào thì chỉ đóng, không lưu lại ảnh), Esc = ✕ Đóng (bỏ nét chưa lưu).
+   * Enter luôn là Lưu, kể cả khi nút công cụ vừa bấm đang được chọn (không bấm lại nút đó).
+   */
+  @HostListener('document:keydown', ['$event'])
+  async onDrawKey(e: KeyboardEvent): Promise<void> {
+    if (!this.drawingMode || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    if (e.key === 'Escape') {
+      this.closeDraw();
+      return;
+    }
+    if (this.keyBusy) return;
+    this.keyBusy = true;
+    try {
+      if (this.canUndo()) await this.saveDraw();
+      else this.closeDraw();
+    } finally {
+      this.keyBusy = false;
+    }
+  }
+
   @HostListener('document:keydown', ['$event'])
   async onArrowKey(e: KeyboardEvent): Promise<void> {
     const dir = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[e.key];
