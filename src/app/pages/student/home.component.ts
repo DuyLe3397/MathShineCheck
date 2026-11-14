@@ -1,5 +1,4 @@
 import { Component, ElementRef, inject, OnDestroy, OnInit, signal, ViewChild } from '@angular/core';
-import { QueryDocumentSnapshot } from '@angular/fire/firestore';
 import { firstValueFrom } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -439,7 +438,7 @@ export class StudentHomeComponent implements OnInit, OnDestroy {
   loadingMore = signal(false);
 
   private readonly PAGE_SIZE = 8;
-  private cursor?: QueryDocumentSnapshot;
+  private cursor?: number;
   private hiddenIds = new Set<string>();
   private observer?: IntersectionObserver;
 

@@ -1,5 +1,7 @@
 # Sắp xếp Bài tập theo thời gian tạo
 
+> Đã bị thay bởi ADR 0010: giáo viên tự sắp thứ tự bài (kéo thả); bài chưa từng kéo vẫn theo thời gian tạo như dưới đây.
+
 Trước đây, danh sách bài tập ở trang Quản lý bài tập của giáo viên, trang chủ học sinh, trang Thống kê và các màn hình liên quan được sắp xếp giảm dần theo ngày buổi học (`sessionDate desc`). Điều này dẫn đến việc khi giáo viên tạo bài tập mới cho một buổi học trong quá khứ hoặc chuẩn bị bài tập trước cho buổi học tương lai, bài tập không hiển thị ở vị trí đầu danh sách khiến giáo viên và học sinh khó theo dõi. Chúng tôi quyết định chuyển sang sắp xếp bài tập theo thời gian tạo (`createdAt desc`) trên toàn hệ thống.
 
 ## Considered Options

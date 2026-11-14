@@ -24,7 +24,7 @@ import {
   startAfter,
   QueryDocumentSnapshot,
 } from '@angular/fire/firestore';
-import { forkJoin, from, Observable, of } from 'rxjs';
+import { firstValueFrom, forkJoin, from, Observable, of } from 'rxjs';
 import { catchError, map, shareReplay } from 'rxjs/operators';
 import { ImageService } from './image.service';
 import {
@@ -41,6 +41,7 @@ import {
   Teacher,
   TeacherNotification,
   HiddenAssignments,
+  byAssignmentOrder,
 } from '../models';
 import { environment } from '../../environments/environment';
 
@@ -353,23 +354,24 @@ export class FirestoreService {
   }
 
   // ==================== ASSIGNMENTS ====================
+  /**
+   * Mọi bài tập của nhóm theo thứ tự bài tập (ADR 0010). Sắp ở trình duyệt, không orderBy trên Firestore,
+   * vì orderBy bỏ qua document thiếu trường đem ra sắp.
+   */
   getAssignmentsByGroup(groupId: string): Observable<Assignment[]> {
-    const ref = query(
-      collection(this.firestore, 'assignments'),
-      where('groupId', '==', groupId),
-      orderBy('createdAt', 'desc'),
-    );
+    const ref = query(collection(this.firestore, 'assignments'), where('groupId', '==', groupId));
     return from(getDocs(ref)).pipe(
-      map((snap) =>
-        snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }) as Assignment)
-          .sort((a, b) => {
-            const timeA = a.createdAt || a.sessionDate || '';
-            const timeB = b.createdAt || b.sessionDate || '';
-            return timeB.localeCompare(timeA);
-          }),
-      ),
+      map((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Assignment).sort(byAssignmentOrder)),
     );
+  }
+
+  /** Lưu khoá thứ tự của các bài vừa được kéo (một hoặc cả nhóm khi phải đánh lại). */
+  async setAssignmentOrderKeys(keys: Record<string, number>): Promise<void> {
+    const batch = writeBatch(this.firestore);
+    for (const [id, orderKey] of Object.entries(keys)) {
+      batch.update(doc(this.firestore, 'assignments', id), { orderKey });
+    }
+    await batch.commit();
   }
 
   async getAssignment(id: string): Promise<Assignment | null> {
@@ -414,24 +416,24 @@ export class FirestoreService {
     );
   }
 
-  /** Một trang bài tập của nhóm, tạo mới nhất trước; truyền `after` là cursor trang trước. */
+  private assignmentPageCache?: { groupId: string; list: Assignment[] };
+
+  /**
+   * Một đợt bài tập của nhóm theo thứ tự bài tập (ADR 0010). Lần đầu (`after` trống) đọc hết bài của nhóm
+   * rồi cắt dần; `after` là vị trí bắt đầu đợt sau.
+   */
   async getAssignmentsPage(
     groupId: string,
     pageSize: number,
-    after?: QueryDocumentSnapshot,
-  ): Promise<{ items: Assignment[]; cursor?: QueryDocumentSnapshot; hasMore: boolean }> {
-    const constraints = [
-      where('groupId', '==', groupId),
-      orderBy('createdAt', 'desc'),
-      ...(after ? [startAfter(after)] : []),
-      limit(pageSize),
-    ];
-    const snap = await getDocs(query(collection(this.firestore, 'assignments'), ...constraints));
-    return {
-      items: snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Assignment),
-      cursor: snap.docs[snap.docs.length - 1] ?? after,
-      hasMore: snap.docs.length === pageSize,
-    };
+    after?: number,
+  ): Promise<{ items: Assignment[]; cursor?: number; hasMore: boolean }> {
+    if (!after || this.assignmentPageCache?.groupId !== groupId) {
+      this.assignmentPageCache = { groupId, list: await firstValueFrom(this.getAssignmentsByGroup(groupId)) };
+    }
+    const list = this.assignmentPageCache.list;
+    const start = after ?? 0;
+    const end = Math.min(start + pageSize, list.length);
+    return { items: list.slice(start, end), cursor: end, hasMore: end < list.length };
   }
 
   /** Lần nộp của một học sinh cho các bài tập cho trước. */

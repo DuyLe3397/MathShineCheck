@@ -14,7 +14,7 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
 import { TeacherNotificationBellComponent } from '../../shared/components/teacher-notification-bell.component';
 import { RefreshButtonComponent } from '../../shared/components/refresh-button.component';
 import { firstValueFrom } from 'rxjs';
-import { SchoolClass, Group, Assignment } from '../../models';
+import { SchoolClass, Group, Assignment, assignmentOrderKey } from '../../models';
 import { FormulaButtonComponent } from '../../shared/math/formula-button.component';
 import { FormulaPreviewComponent } from '../../shared/math/formula-preview.component';
 import { MathPlainPipe } from '../../shared/math/math-plain.pipe';
@@ -368,6 +368,32 @@ import { MathPlainPipe } from '../../shared/math/math-plain.pipe';
           min-width: 100%;
         }
       }
+      /* Kéo ⋮⋮ để đổi thứ tự bài tập (ADR 0010) */
+      .drag-col {
+        width: 28px;
+      }
+      .drag-cell {
+        width: 28px;
+        padding-left: 6px !important;
+        padding-right: 0 !important;
+      }
+      .drag-handle {
+        cursor: grab;
+        touch-action: none;
+        user-select: none;
+        color: #94a3b8;
+        font-weight: 700;
+        letter-spacing: -2px;
+        padding: 6px 4px;
+        display: inline-block;
+      }
+      .drag-handle:hover {
+        color: #2563eb;
+      }
+      tr.row-dragging td {
+        background: #dbeafe;
+        opacity: 0.85;
+      }
       /* Bài tập đang khoanh: viền xanh (↑ ↓ dời, Enter hoặc → mở) */
       tr.row-selected {
         outline: 2px solid #2563eb;
@@ -505,6 +531,7 @@ import { MathPlainPipe } from '../../shared/math/math-plain.pipe';
             <table class="table" *ngIf="!loading && assignments.length > 0">
               <thead>
                 <tr>
+                  <th class="drag-col"></th>
                   <th>Tiêu đề</th>
                   <th>Ngày học</th>
                   <th>Mô tả</th>
@@ -517,8 +544,16 @@ import { MathPlainPipe } from '../../shared/math/math-plain.pipe';
                   *ngFor="let a of assignments"
                   [attr.id]="'asg-' + a.id"
                   [class.row-selected]="a.id === selectedAssignmentId"
+                  [class.row-dragging]="a.id === draggingId"
                   (click)="selectRow(a, $event)"
                 >
+                  <td class="drag-cell">
+                    <span
+                      class="drag-handle"
+                      title="Kéo để đổi thứ tự bài"
+                      (pointerdown)="startDrag($event, a)"
+                    >⋮⋮</span>
+                  </td>
                   <td>
                     <strong>{{ a.title }}</strong>
                   </td>
@@ -669,6 +704,75 @@ export class AssignmentManagementComponent implements OnInit {
     rememberFocusAssignment(a.id, a.groupId || this.selectedGroupId);
   }
 
+  // ==================== KÉO ĐỔI THỨ TỰ (ADR 0010) ====================
+  draggingId: string | null = null;
+  private dragFrom = -1;
+
+  /** Nắm nút ⋮⋮ rồi kéo lên/xuống (chuột hoặc cảm ứng); thả tay là lưu ngay. */
+  startDrag(e: PointerEvent, a: Assignment): void {
+    if (this.loading || this.draggingId) return;
+    e.preventDefault();
+    this.select(a);
+    this.draggingId = a.id;
+    this.dragFrom = this.assignments.indexOf(a);
+    const move = (ev: PointerEvent) => this.onDragMove(ev);
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      this.endDrag();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  private onDragMove(ev: PointerEvent): void {
+    const from = this.assignments.findIndex((x) => x.id === this.draggingId);
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('tr[id^="asg-"]'));
+    const to = rows.findIndex((r) => {
+      const b = r.getBoundingClientRect();
+      return ev.clientY >= b.top && ev.clientY <= b.bottom;
+    });
+    if (from >= 0 && to >= 0 && to !== from) {
+      const list = [...this.assignments];
+      const [it] = list.splice(from, 1);
+      list.splice(to, 0, it);
+      this.assignments = list;
+    }
+    // Kéo sát mép màn hình thì tự cuộn
+    if (ev.clientY < 70) window.scrollBy(0, -14);
+    else if (ev.clientY > window.innerHeight - 70) window.scrollBy(0, 14);
+  }
+
+  private async endDrag(): Promise<void> {
+    const id = this.draggingId;
+    this.draggingId = null;
+    const list = this.assignments;
+    const at = list.findIndex((x) => x.id === id);
+    if (!id || at < 0 || at === this.dragFrom) return;
+    const above = list[at - 1];
+    const below = list[at + 1];
+    const ka = above ? assignmentOrderKey(above) : undefined;
+    const kb = below ? assignmentOrderKey(below) : undefined;
+    let keys: Record<string, number>;
+    let key = ka === undefined ? (kb ?? Date.now()) + 1000 : kb === undefined ? ka - 1000 : (ka + kb) / 2;
+    if (ka !== undefined && kb !== undefined && !(ka > key && key > kb)) {
+      // Hai bài kề bên trùng khoá: đánh lại khoá cả nhóm theo thứ tự đang thấy
+      const top = Math.max(...list.map((x) => assignmentOrderKey(x)));
+      keys = Object.fromEntries(list.map((x, i) => [x.id, top - i * 1000]));
+    } else {
+      keys = { [id]: key };
+    }
+    try {
+      await this.firestoreService.setAssignmentOrderKeys(keys);
+      for (const x of list) if (keys[x.id] !== undefined) x.orderKey = keys[x.id];
+    } catch (err: any) {
+      alert('Không lưu được thứ tự: ' + (err?.message || ''));
+      this.loadAssignments();
+    }
+  }
+
   /** Bấm chuột vào dòng (ngoài các nút) chỉ chọn, không mở. */
   selectRow(a: Assignment, e: MouseEvent): void {
     if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
@@ -679,7 +783,7 @@ export class AssignmentManagementComponent implements OnInit {
   @HostListener('document:keydown', ['$event'])
   onKey(e: KeyboardEvent): void {
     if (!['ArrowUp', 'ArrowDown', 'ArrowRight', 'Enter'].includes(e.key)) return;
-    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || this.loading) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || this.loading || this.draggingId) return;
     if (this.deleteTarget || this.renameTarget || !this.assignments.length) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, select, button, a, [contenteditable="true"], math-field')) return;

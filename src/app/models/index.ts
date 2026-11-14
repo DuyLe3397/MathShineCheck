@@ -44,7 +44,21 @@ export interface Assignment {
   description: string;
   createdBy: string;
   createdAt: string;
+  /** Khoá thứ tự do giáo viên kéo trên trang Bài tập (ADR 0010); chưa kéo thì không có. */
+  orderKey?: number;
 }
+
+/**
+ * Khoá thứ tự bài tập (ADR 0010): danh sách xếp giảm dần theo khoá này. Chưa từng kéo thì lấy thời gian tạo
+ * (thiếu thì ngày buổi học) đổi ra mili giây, nên bài mới tạo luôn lên đầu.
+ */
+export function assignmentOrderKey(a: Pick<Assignment, 'orderKey' | 'createdAt' | 'sessionDate'>): number {
+  if (typeof a.orderKey === 'number' && Number.isFinite(a.orderKey)) return a.orderKey;
+  const t = Date.parse(a.createdAt || a.sessionDate || '');
+  return Number.isFinite(t) ? t : 0;
+}
+
+export const byAssignmentOrder = (a: Assignment, b: Assignment): number => assignmentOrderKey(b) - assignmentOrderKey(a);
 
 /** Danh sách bài bị ẩn của một học sinh — document id = uid học sinh. Không có document = không ẩn bài nào. */
 export interface HiddenAssignments {

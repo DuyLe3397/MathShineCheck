@@ -35,7 +35,7 @@ Số **Bài có điểm** của một học sinh trong **Phạm vi thống kê**
 _Avoid_: tiến độ, tỷ lệ hoàn thành
 
 **Bài tập**:
-Một bài giáo viên giao cho một Nhóm, gắn với một ngày buổi học. Người dùng hay gọi là "bài học" — cùng một thứ.
+Một bài giáo viên giao cho một Nhóm, gắn với một ngày buổi học. Người dùng hay gọi là "bài học" — cùng một thứ. Các bài của một Nhóm có một **thứ tự bài tập** do giáo viên sắp (kéo trên trang Bài tập); mọi danh sách bài của nhóm đó (trang Bài tập, trang chủ học sinh, chọn bài khi nộp, Phân quyền, Ẩn bài tập, cột Thống kê) theo thứ tự này. Bài mới tạo lên đầu; bài chưa từng được kéo đứng theo thời gian tạo, mới trước.
 _Avoid_: bài học, lesson
 
 **Lần nộp**:
