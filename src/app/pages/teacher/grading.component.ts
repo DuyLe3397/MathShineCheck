@@ -1,6 +1,7 @@
 import {
   Component,
   HostListener,
+  OnDestroy,
   inject,
   OnInit,
   signal,
@@ -939,7 +940,7 @@ import { firstValueFrom } from 'rxjs';
     }
   `,
 })
-export class GradingComponent implements OnInit {
+export class GradingComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private firestoreService = inject(FirestoreService);
@@ -1001,6 +1002,7 @@ studentName = '';
   savingEdit = signal(false);
 
   ngOnInit(): void {
+    window.addEventListener('keydown', this.drawKeyCapture, true);
     this.submissionId = this.route.snapshot.paramMap.get('submissionId') || '';
     if (!this.submissionId) {
       this.loading = false;
@@ -1165,6 +1167,8 @@ studentName = '';
   }
 
   openDrawer(): void {
+    // Bỏ con trỏ khỏi ô đang gõ (ô Điểm, ô nhận xét…) để Enter trong chế độ Vẽ không chạy việc của ô đó
+    (document.activeElement as HTMLElement | null)?.blur?.();
     this.drawingMode = true;
     setTimeout(() => this.initDrawCanvas(), 50);
   }
@@ -1448,25 +1452,30 @@ studentName = '';
    */
   /**
    * Chế độ Vẽ: Enter = 💾 Lưu (chưa vẽ nét nào thì chỉ đóng, không lưu lại ảnh), Esc = ✕ Đóng (bỏ nét chưa lưu).
-   * Enter luôn là Lưu, kể cả khi nút công cụ vừa bấm đang được chọn (không bấm lại nút đó).
+   * Bắt ở pha capture trên window và chặn lan tiếp, để chạy trước mọi ô khác: ô Điểm (Enter = lưu điểm, gửi Zalo),
+   * ô nhận xét (Enter = gửi), nút công cụ vừa bấm (Enter = bấm lại nút đó).
    */
-  @HostListener('document:keydown', ['$event'])
-  async onDrawKey(e: KeyboardEvent): Promise<void> {
+  private readonly drawKeyCapture = (e: KeyboardEvent): void => {
     if (!this.drawingMode || (e.key !== 'Enter' && e.key !== 'Escape')) return;
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing) return;
     e.preventDefault();
+    e.stopImmediatePropagation();
     if (e.key === 'Escape') {
       this.closeDraw();
       return;
     }
     if (this.keyBusy) return;
     this.keyBusy = true;
-    try {
-      if (this.canUndo()) await this.saveDraw();
-      else this.closeDraw();
-    } finally {
-      this.keyBusy = false;
+    const done = () => (this.keyBusy = false);
+    if (this.canUndo()) this.saveDraw().finally(done);
+    else {
+      this.closeDraw();
+      done();
     }
+  };
+
+  ngOnDestroy(): void {
+    window.removeEventListener('keydown', this.drawKeyCapture, true);
   }
 
   @HostListener('document:keydown', ['$event'])
