@@ -5,6 +5,8 @@ import { formatScore } from '../../shared/score';
 export interface AttemptResult {
   attempt: number;
   score: number | null;
+  /** Mã Lần nộp, để mở trang chấm từ Thống kê; điểm cũ không gắn Lần nộp nào thì không có. */
+  submissionId?: string;
 }
 
 /** Ô điểm của một học sinh ở một bài: điểm cao nhất kèm kết quả từng Lần nộp. */
@@ -68,13 +70,13 @@ export function studentScope(scopeAssignmentIds: string[], hiddenAssignmentIds: 
 export function attemptsOf(submissions: Submission[], grades: Grade[]): AttemptResult[] {
   const scoreBySubmission = new Map(grades.map(g => [g.submissionId, g.scoreValue]));
   const ordered = [...submissions].sort((a, b) => a.submittedAt.localeCompare(b.submittedAt));
-  const byAttempt = new Map<number, number | null>();
+  const byAttempt = new Map<number, { score: number | null; submissionId?: string }>();
   ordered.forEach((s, i) => {
     const attempt = s.attemptNumber ?? i + 1;
     // Đã chấm mà không có bản ghi điểm thì coi như Chấm không điểm.
     const score = scoreBySubmission.get(s.id) ?? (s.status === 'graded' ? 0 : null);
     // Trùng số lần thì ưu tiên bản đã chấm.
-    if (!byAttempt.has(attempt) || byAttempt.get(attempt) === null) byAttempt.set(attempt, score);
+    if (!byAttempt.has(attempt) || byAttempt.get(attempt)!.score === null) byAttempt.set(attempt, { score, submissionId: s.id });
   });
 
   // Điểm cũ không gắn với Lần nộp nào vẫn phải hiện, đánh số tiếp theo.
@@ -83,11 +85,17 @@ export function attemptsOf(submissions: Submission[], grades: Grade[]): AttemptR
   grades
     .filter(g => !submissionIds.has(g.submissionId))
     .sort((a, b) => a.gradedAt.localeCompare(b.gradedAt))
-    .forEach(g => byAttempt.set(++next, g.scoreValue));
+    .forEach(g => byAttempt.set(++next, { score: g.scoreValue }));
 
   return [...byAttempt]
     .sort(([a], [b]) => a - b)
-    .map(([attempt, score]) => ({ attempt, score }));
+    .map(([attempt, v]) => (v.submissionId ? { attempt, score: v.score, submissionId: v.submissionId } : { attempt, score: v.score }));
+}
+
+/** Lần nộp đạt điểm cao nhất (bằng nhau thì lần sau cùng) và có mã Lần nộp, để mở trang chấm. */
+export function bestAttempt(attempts: AttemptResult[], best: number | null): AttemptResult | undefined {
+  if (best === null) return undefined;
+  return [...attempts].reverse().find(a => a.score === best && a.submissionId);
 }
 
 /** Chuỗi hiển thị kết quả một Lần nộp: "chờ" khi chờ chấm, "-" khi Chấm không điểm. */

@@ -14,6 +14,7 @@ import jsPDF from 'jspdf';
 import {
   attemptsLine,
   attemptsOf,
+  bestAttempt,
   formatAttemptScore,
   rankStudentRows,
   ScopedStudentRow,
@@ -398,6 +399,26 @@ import { bestScore } from '../../shared/score';
         line-height: 1.5;
       }
 
+      /* Điểm của một Lần nộp: rê chuột nổi bật, bấm mở trang chấm lần đó ở tab mới */
+      .score-link {
+        cursor: pointer;
+        display: inline-block;
+        border-radius: 6px;
+        padding: 0 3px;
+        transition: transform 0.12s ease, background 0.12s ease;
+      }
+      /* Dòng "Lần N: điểm" vẫn mỗi lần một dòng, phóng to từ mép trái */
+      .attempt-line.score-link {
+        display: block;
+        transform-origin: left center;
+      }
+      .score-link:hover {
+        transform: scale(1.2);
+        font-weight: 800;
+        color: #2563eb !important;
+        background: #eff6ff;
+      }
+
       .attempt-best {
         font-weight: 800;
         color: #1e293b;
@@ -731,17 +752,32 @@ import { bestScore } from '../../shared/score';
                                 *ngFor="let a of g.attempts"
                                 class="attempt-line"
                                 [class.attempt-best]="a.score !== null && a.score === g.score"
+                                [class.score-link]="!!a.submissionId"
+                                [title]="a.submissionId ? 'Mở trang chấm Lần ' + a.attempt : ''"
+                                (click)="openAttempt(a)"
                               >
                                 Lần {{ a.attempt }}: {{ formatAttemptScore(a.score) }}
                               </div>
                             </div>
                           </ng-container>
-                          <ng-container *ngIf="showAllAttempts && !selectedStudentId">{{ attemptsLine(g.attempts) }}</ng-container>
+                          <ng-container *ngIf="showAllAttempts && !selectedStudentId">
+                            <span *ngIf="g.attempts.length === 0">-</span>
+                            <ng-container *ngFor="let a of g.attempts; let last = last">
+                              <span
+                                [class.score-link]="!!a.submissionId"
+                                [title]="a.submissionId ? 'Mở trang chấm Lần ' + a.attempt : ''"
+                                (click)="openAttempt(a)"
+                              >{{ formatAttemptScore(a.score) }}</span>{{ last ? '' : ' → ' }}
+                            </ng-container>
+                          </ng-container>
                           <ng-container *ngIf="!showAllAttempts && g.score !== null; else naTpl">
                             <span
                               [class.score-high]="g.score >= 8"
                               [class.score-mid]="g.score >= 5 && g.score < 8"
                               [class.score-low]="g.score < 5"
+                              [class.score-link]="!!bestAttempt(g.attempts, g.score)"
+                              [title]="bestAttempt(g.attempts, g.score) ? 'Mở trang chấm Lần ' + bestAttempt(g.attempts, g.score)!.attempt : ''"
+                              (click)="openAttempt(bestAttempt(g.attempts, g.score))"
                             >
                               {{ g.score }}
                             </span>
@@ -806,6 +842,14 @@ export class StatisticsComponent implements OnInit, OnDestroy {
   showAllAttempts = false;
 
   readonly attemptsLine = attemptsLine;
+  readonly bestAttempt = bestAttempt;
+
+  /** Mở trang chấm đúng Lần nộp đó ở tab mới. */
+  openAttempt(a?: { submissionId?: string }): void {
+    if (!a?.submissionId) return;
+    const url = this.router.createUrlTree(['/teacher/grade', a.submissionId]).toString();
+    window.open(url, '_blank');
+  }
   readonly formatAttemptScore = formatAttemptScore;
 
   // Date filter

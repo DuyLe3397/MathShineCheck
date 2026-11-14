@@ -2,6 +2,7 @@ import { Grade, Submission } from '../../models';
 import {
   attemptsLine,
   attemptsOf,
+  bestAttempt,
   formatAttemptScore,
   rankStudentRows,
   StudentGradeRow,
@@ -112,7 +113,7 @@ describe('attemptsOf', () => {
       [grade('s1', 6), grade('s3', 9)],
     );
 
-    expect(attempts).toEqual([{ attempt: 1, score: 6 }, { attempt: 3, score: 9 }]);
+    expect(attempts).toEqual([{ attempt: 1, score: 6, submissionId: 's1' }, { attempt: 3, score: 9, submissionId: 's3' }]);
   });
 
   it('Lần nộp chưa có điểm là chờ chấm, điểm 0 là Chấm không điểm', () => {
@@ -121,11 +122,11 @@ describe('attemptsOf', () => {
       [grade('s1', 0)],
     );
 
-    expect(attempts).toEqual([{ attempt: 1, score: 0 }, { attempt: 2, score: null }]);
+    expect(attempts).toEqual([{ attempt: 1, score: 0, submissionId: 's1' }, { attempt: 2, score: null, submissionId: 's2' }]);
   });
 
   it('Lần nộp đã chấm mà không có bản ghi điểm là Chấm không điểm', () => {
-    expect(attemptsOf([submission('s1', 1, '2026-09-01', 'graded')], [])).toEqual([{ attempt: 1, score: 0 }]);
+    expect(attemptsOf([submission('s1', 1, '2026-09-01', 'graded')], [])).toEqual([{ attempt: 1, score: 0, submissionId: 's1' }]);
   });
 
   it('Lần nộp cũ chưa có số lần được đánh số theo thời gian nộp', () => {
@@ -134,7 +135,7 @@ describe('attemptsOf', () => {
       [grade('truoc', 5), grade('sau', 7)],
     );
 
-    expect(attempts).toEqual([{ attempt: 1, score: 5 }, { attempt: 2, score: 7 }]);
+    expect(attempts).toEqual([{ attempt: 1, score: 5, submissionId: 'truoc' }, { attempt: 2, score: 7, submissionId: 'sau' }]);
   });
 
   it('hai bản ghi trùng số lần thì giữ bản đã chấm', () => {
@@ -143,13 +144,27 @@ describe('attemptsOf', () => {
       [grade('da', 8)],
     );
 
-    expect(attempts).toEqual([{ attempt: 1, score: 8 }]);
+    expect(attempts).toEqual([{ attempt: 1, score: 8, submissionId: 'da' }]);
   });
 
   it('điểm không gắn với Lần nộp nào vẫn hiện, đánh số tiếp sau lần cuối', () => {
     const attempts = attemptsOf([submission('s1', 1, '2026-09-01')], [grade('s1', 6), grade('mo-coi', 8)]);
 
-    expect(attempts).toEqual([{ attempt: 1, score: 6 }, { attempt: 2, score: 8 }]);
+    expect(attempts).toEqual([{ attempt: 1, score: 6, submissionId: 's1' }, { attempt: 2, score: 8 }]);
+  });
+});
+
+describe('bestAttempt', () => {
+  it('lấy lần đạt điểm cao nhất, bằng nhau thì lần sau cùng; bỏ điểm không gắn Lần nộp', () => {
+    const attempts = [
+      { attempt: 1, score: 8, submissionId: 's1' },
+      { attempt: 2, score: 6, submissionId: 's2' },
+      { attempt: 3, score: 8, submissionId: 's3' },
+      { attempt: 4, score: 9 },
+    ];
+    expect(bestAttempt(attempts, 8)?.submissionId).toBe('s3');
+    expect(bestAttempt(attempts, 9)).toBeUndefined();
+    expect(bestAttempt(attempts, null)).toBeUndefined();
   });
 });
 
