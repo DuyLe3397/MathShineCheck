@@ -210,3 +210,25 @@ test('Chấm không điểm (điểm 0): báo đã được chấm, không ghi �
   assert.ok(!r.sent[0].text.includes('điểm'));
   assert.ok(!r.sent[0].styles.some((x) => x.st.some((s) => s.startsWith('c_'))));
 });
+
+test('Yêu cầu xem lại: gửi 1 tin có link, chặn gửi lại trong 1 phút, chưa bật Zalo thì không gửi', async () => {
+  const { requestReview } = await import('../lib/zalo.js');
+  const db = withData({});
+  const r = recorder();
+  const run = (now) => requestReview('sub1', { db, send: r.send, appUrl: APP, now });
+  assert.deepEqual(await run(NOW), { sent: 1 });
+  assert.equal(r.sent[0].text, `📌 Em có yêu cầu xem lại bài "Hàm số bậc hai" lần nộp 2 để sửa lỗi sai.\nBấm link để xem: ${APP}/student/results/sub1`);
+  assert.equal((await run(NOW + 30_000)).reason, 'too-soon');
+  assert.deepEqual(await run(NOW + 61_000), { sent: 1 });
+  assert.equal(r.sent.length, 2);
+  const { ['zaloChats/s1']: _, ...rest } = base;
+  assert.equal((await requestReview('sub1', { db: fakeDb(rest), send: r.send, appUrl: APP, now: NOW })).reason, 'not-linked');
+});
+
+test('Yêu cầu xem lại gửi lỗi thì gửi lại được ngay', async () => {
+  const { requestReview } = await import('../lib/zalo.js');
+  const db = withData({});
+  assert.equal((await requestReview('sub1', { db, send: async () => false, appUrl: APP, now: NOW })).reason, 'send-failed');
+  const r = recorder();
+  assert.deepEqual(await requestReview('sub1', { db, send: r.send, appUrl: APP, now: NOW + 1000 }), { sent: 1 });
+});

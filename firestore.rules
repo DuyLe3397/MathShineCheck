@@ -124,5 +124,9 @@ service cloud.firestore {
     match /zaloState/{submissionId} {
       allow read, write: if true;
     }
+    // zaloReview/<mã Lần nộp> = { sentAt }: lần Yêu cầu xem lại gần nhất, chặn gửi dồn trong 1 phút.
+    match /zaloReview/{submissionId} {
+      allow read, write: if true;
+    }
   }
 }

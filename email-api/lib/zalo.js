@@ -216,3 +216,39 @@ export async function notifySubmission(submissionId, { db, send, appUrl, now = D
   }
   return { sent };
 }
+
+/** Hai lần Yêu cầu xem lại cho cùng một Lần nộp phải cách nhau ít nhất chừng này. */
+export const REVIEW_GAP_MS = 60 * 1000;
+
+/**
+ * Yêu cầu xem lại (CONTEXT.md): nhắn học sinh xem lại một Lần nộp và sửa lỗi sai, kèm link tới Lần nộp đó.
+ * Không đụng tới điểm hay zaloState của Thông báo Zalo. zaloReview/<mã Lần nộp> = { sentAt } để chặn gửi dồn.
+ * db cần getDoc, writeDocIf, putDoc, deleteDocument. Trả về { sent: 0|1, reason? }.
+ */
+export async function requestReview(submissionId, { db, send, appUrl, now = Date.now() }) {
+  if (typeof submissionId !== 'string' || !ID_RE.test(submissionId)) return { sent: 0, reason: 'bad-id' };
+  const submission = await db.getDoc('submissions', submissionId);
+  const studentId = submission?.data.studentId;
+  if (typeof studentId !== 'string' || !ID_RE.test(studentId)) return { sent: 0, reason: 'no-submission' };
+  const chat = await db.getDoc('zaloChats', studentId);
+  if (!chat?.data.chatId) return { sent: 0, reason: 'not-linked' };
+
+  const prev = await db.getDoc('zaloReview', submissionId);
+  if (prev && now - Date.parse(prev.data.sentAt) < REVIEW_GAP_MS) return { sent: 0, reason: 'too-soon' };
+  const claimed = await db.writeDocIf('zaloReview', submissionId, { sentAt: new Date(now).toISOString() }, prev?.updateTime || null);
+  if (!claimed) return { sent: 0, reason: 'too-soon' };
+
+  const assignment = await db.getDoc('assignments', submission.data.assignmentId);
+  const title = assignment?.data.title || 'bài tập';
+  const attempt = submission.data.attemptNumber || 1;
+  const message = rich([
+    '📌 Em có yêu cầu xem lại bài ', [`"${title}"`, B], ` lần nộp ${attempt} để sửa lỗi sai.`,
+    `\nBấm link để xem: ${resultsUrl(appUrl, submissionId)}`,
+  ]);
+  if (!(await send(chat.data.chatId, message))) {
+    if (prev) await db.putDoc('zaloReview', submissionId, prev.data).catch(() => {});
+    else await db.deleteDocument('zaloReview', submissionId).catch(() => {});
+    return { sent: 0, reason: 'send-failed' };
+  }
+  return { sent: 1 };
+}

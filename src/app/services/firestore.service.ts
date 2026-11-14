@@ -842,6 +842,24 @@ export class FirestoreService {
     } catch {}
   }
 
+  /**
+   * Yêu cầu xem lại (CONTEXT.md, nút cam): nhắn Zalo học sinh xem lại Lần nộp và sửa lỗi sai.
+   * Chờ kết quả để báo giáo viên: sent 1 | reason not-linked / too-soon / lỗi.
+   */
+  async requestZaloReview(submissionId: string): Promise<{ sent: number; reason?: string }> {
+    if (!environment.zaloNotifyUrl || !submissionId) return { sent: 0, reason: 'not-configured' };
+    try {
+      const res = await fetch(environment.zaloNotifyUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ submissionId, kind: 'review' }),
+      });
+      return await res.json();
+    } catch {
+      return { sent: 0, reason: 'error' };
+    }
+  }
+
   // ==================== ZALO BOT ====================
   /** Tạo mã liên kết 6 số (hết hạn sau 30 phút) để học sinh nhắn cho Zalo Bot. */
   async createZaloLinkCode(studentId: string): Promise<string> {

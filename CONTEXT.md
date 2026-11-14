@@ -107,6 +107,10 @@ _Avoid_: đăng ký Zalo, kết nối bot
 Tin nhắn Zalo Bot gửi cho học sinh đã bật thông báo Zalo (trên trang chủ học sinh), về một Lần nộp của em. Chỉ gửi khi giáo viên bấm nút đỏ "Lưu, Chấm điểm & Gửi Zalo cho HS" trên trang chấm bài (trên máy tính, nhấn Enter trong ô Điểm cũng là bấm nút này); nút xanh "Lưu & Chấm điểm", viết Nhận xét theo ảnh hay skill chấm bài đẩy nhận xét đều không gửi. Mỗi lần bấm nút đỏ gửi nhiều nhất một tin, kèm link tới Lần nộp. Tin có phần điểm (điểm, lần nộp, Nhận xét chung) khi Lần nộp chưa từng được báo điểm qua Zalo hoặc điểm khác lần báo trước, và phần cmt (số Nhận xét theo ảnh mới, tên từng giáo viên đã viết) khi có Nhận xét theo ảnh của giáo viên viết sau lần gửi Zalo trước; có cả hai thì gộp chung một tin. Chỉ sửa Nhận xét chung thì không gửi. Không có gì mới thì không gửi gì. Lần nộp Chấm không điểm thì tin điểm báo "đã được chấm", không ghi điểm. Tin không chép nội dung Nhận xét theo ảnh.
 _Avoid_: thông báo (đứng một mình, dễ lẫn với Thông báo của giáo viên), tin bot
 
+**Yêu cầu xem lại**:
+Giáo viên nhắc một học sinh xem lại một Lần nộp và sửa lỗi sai, bằng nút cam "Yêu cầu xem lại" trên trang chấm bài. Gửi một tin Zalo Bot (chỉ khi em đã Bật thông báo Zalo) kèm link mở đúng Lần nộp đó; không lưu điểm, không thay thế Thông báo Zalo. Mỗi lần bấm gửi một tin, nhưng cùng một Lần nộp phải cách nhau ít nhất 1 phút.
+_Avoid_: yêu cầu (đứng một mình, dễ lẫn với Yêu cầu xem bài bạn), nhắc sửa
+
 **Yêu cầu xem bài bạn**:
 Học sinh xin một học sinh khác cho xem bài làm của mình ở một Bài tập; người được xin chấp nhận hoặc từ chối. Không liên quan tới Bài bị ẩn.
 _Avoid_: quyền, permission (khi nói chung chung)

@@ -384,6 +384,21 @@ import { firstValueFrom } from 'rxjs';
       .btn-save-zalo:hover:not(:disabled) {
         background: #b91c1c;
       }
+      .btn-review {
+        background: #ea580c;
+      }
+      .btn-review:hover:not(:disabled) {
+        background: #c2410c;
+      }
+      .review-msg {
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: #dc2626;
+        max-width: 100%;
+      }
+      .review-msg.review-ok {
+        color: #15803d;
+      }
       .loading-state {
         text-align: center;
         padding: 3rem;
@@ -868,6 +883,17 @@ import { firstValueFrom } from 'rxjs';
             >
               {{ saving ? 'Đang lưu...' : 'Lưu, Chấm điểm & Gửi Zalo cho HS' }}
             </button>
+            <!-- Yêu cầu xem lại (CONTEXT.md): chỉ nhắn Zalo, không lưu điểm -->
+            <button
+              class="btn-save btn-review"
+              (click)="sendReview()"
+              [disabled]="saving || reviewing() || !submission"
+            >
+              {{ reviewing() ? 'Đang gửi...' : 'Yêu cầu xem lại' }}
+            </button>
+            @if (reviewMsg()) {
+              <div class="review-msg" [class.review-ok]="reviewOk()">{{ reviewMsg() }}</div>
+            }
           </div>
         </div>
       </div>
@@ -1594,6 +1620,40 @@ studentName = '';
     k.preventDefault();
     if (this.saving || this.scoreValue === null || this.scoreValue === undefined) return;
     this.saveGrade(true);
+  }
+
+  // ==================== YÊU CẦU XEM LẠI (nút cam) ====================
+  reviewing = signal(false);
+  reviewMsg = signal('');
+  reviewOk = signal(false);
+  private reviewMsgTimer?: ReturnType<typeof setTimeout>;
+
+  /** Nhắn Zalo học sinh xem lại Lần nộp này; không lưu điểm. Nhận xét đang gõ dở thì gửi trước. */
+  async sendReview(): Promise<void> {
+    if (!this.submission || this.reviewing()) return;
+    this.reviewing.set(true);
+    let msg = '';
+    let ok = false;
+    try {
+      if (this.newCommentText.trim() || this.commentDrafts().length) await this.sendComment();
+      const out = await this.firestoreService.requestZaloReview(this.submission.id);
+      ok = out.sent > 0;
+      msg = ok
+        ? 'Đã gửi yêu cầu xem lại qua Zalo'
+        : out.reason === 'not-linked'
+          ? 'Học sinh chưa bật thông báo Zalo'
+          : out.reason === 'too-soon'
+            ? 'Vừa gửi, chờ 1 phút rồi gửi lại'
+            : 'Gửi lỗi, thử lại sau';
+    } catch (err: any) {
+      msg = 'Gửi lỗi: ' + (err?.message || '');
+    } finally {
+      this.reviewing.set(false);
+    }
+    this.reviewOk.set(ok);
+    this.reviewMsg.set(msg);
+    clearTimeout(this.reviewMsgTimer);
+    this.reviewMsgTimer = setTimeout(() => this.reviewMsg.set(''), 6000);
   }
 
   /** sendZalo: nút đỏ, lưu y như nút xanh rồi gửi Thông báo Zalo cho học sinh. */
