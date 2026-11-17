@@ -18,7 +18,9 @@ Dòng đầu "Bình luận: <gợi ý | chỉ chỗ sai | không>" là chế đ�
 Ảnh của một câu là ảnh ghi ở cột Vị trí.
 Nhãn nhiều tầng (P2.II.6b) không được chép nguyên vào bình luận: học sinh đọc "Phần 2 câu 6b" (bỏ mục La Mã),
 nhiều câu cùng phần thì "Phần 2 câu 6b, câu 8a và câu 8b": chữ "câu" đứng trước mỗi số, viết "câu 6b, 8a" thì báo THIẾU.
+Nhãn VD<số> là ví dụ của đề (VD1, VD2a, P1.VD3): học sinh đọc "ví dụ 1", phải gọi là ví dụ, gọi "câu 1" thì báo THIẾU.
 Bình luận không được có dấu gạch (-, –, —) ngoài công thức \\(…\\): đọc như máy viết.
+Sau "chỗ em ghi …" nói "bị nhầm dấu", không "có chỗ nhầm dấu" (lặp chữ "chỗ"): còn thì báo THIẾU.
 Bình luận xưng "anh", gọi học sinh là "em": còn "thầy", "cô", "tôi" thì báo THIẾU.
 
 Đối chiếu đề: dòng "Danh sách câu: I.1, I.2, …" của <bài tập>/dap-an.md là mọi câu được chấm (câu ở dòng
@@ -48,14 +50,15 @@ MODE = re.compile(r'^Bình luận:\s*(gợi ý|chỉ chỗ sai|không)\s*$', re.
 NO_REMINDER = re.compile(r'^Nhắc câu thiếu:\s*không\s*$', re.M | re.I)
 FORMULA = re.compile(r'\\\(.*?\\\)', re.S)
 DASH = re.compile(r'[-‐‑‒–—―]')
-BARE_LIST = re.compile(r'(?i)(?<!\w)câu\s+\d+\w*\s*(?:,|và|đến)\s*\d+\w*')  # "câu 6b, 8a": thiếu chữ "câu"
+AWKWARD = re.compile(r'(?i)chỗ em (?:ghi|viết)[^.?!]*?có chỗ \w+')  # "chỗ em ghi … có chỗ nhầm": nói "bị nhầm"
+BARE_LIST = re.compile(r'(?i)(?<!\w)(?:câu|ví dụ)\s+\d+\w*\s*(?:,|và|đến)\s*\d+\w*')  # "câu 6b, 8a": thiếu chữ "câu"
 SELF = re.compile(r'(?<!\w)(thầy|cô|tôi)(?!\w)', re.I)  # giáo viên xưng "anh" với học sinh
 ATTEMPT = re.compile(r'(.+)-lan(\d+)')
 EXAM_LABELS = re.compile(r'^Danh sách câu:\s*(.+)$', re.M)
 SUB = re.compile(r'(\d+)([a-z]?)', re.I)
 SINGLE = re.compile(r'\s*`?(?:\\\(((?:(?!\\\)).)+)\\\)|(-?\d+(?:[.,]\d+)?))`?\s*(?:\(.*)?')
 INFINITY = {'+\\infty': 'dương vô cùng', '-\\infty': 'âm vô cùng'}
-NAMES = re.compile(r'(?i)\b(?:câu|phần)\s*\d+\w*(?:\s*(?:,|và|đến)\s*(?:câu\s*)?\d+\w*)*')
+NAMES = re.compile(r'(?i)\b(?:câu|phần|ví dụ)\s*\d+\w*(?:\s*(?:,|và|đến)\s*(?:câu\s*|ví dụ\s*)?\d+\w*)*')
 
 
 def num(s: str) -> float:
@@ -84,18 +87,26 @@ def has_word(word: str, text: str) -> bool:
     return bool(re.search(rf'(?<!\w){re.escape(word)}(?!\w)', text, re.I))
 
 
+def kind(last: str) -> tuple[str, str]:
+    """Phần cuối của nhãn → (loại, số): VD3a → ("ví dụ", "3a"), 6b → ("câu", "6b")."""
+    m = re.fullmatch(r'VD\s*(\d+\w*)', last, re.I)
+    return ('ví dụ', m[1]) if m else ('câu', last)
+
+
 def readable(label: str) -> str:
-    """Cách gọi câu cho học sinh đọc: P2.II.6b → "Phần 2 câu 6b", II.19a → "câu 19a", 7 → "câu 7"."""
+    """Cách gọi câu cho học sinh đọc: P2.II.6b → "Phần 2 câu 6b", II.19a → "câu 19a", 7 → "câu 7", VD1 → "ví dụ 1"."""
     parts = label.split('.')
     part = re.fullmatch(r'P(\d+)', parts[0], re.I)
-    return (f'Phần {part[1]} ' if part and len(parts) > 1 else '') + f'câu {parts[-1]}'
+    return (f'Phần {part[1]} ' if part and len(parts) > 1 else '') + ' '.join(kind(parts[-1]))
 
 
 def mentioned(label: str, text: str) -> bool:
-    """Câu được nhắc trong đoạn: có số câu (6b), và có "Phần 2" nếu nhãn có phần; nhiều câu cùng phần gọi chung một lần."""
+    """Câu được nhắc trong đoạn: có số câu (6b), ví dụ thì có "ví dụ 1", và có "Phần 2" nếu nhãn có phần."""
     parts = label.split('.')
     part = re.fullmatch(r'P(\d+)', parts[0], re.I)
-    return has_word(parts[-1], text) and (not part or len(parts) == 1 or has_word(f'phần {part[1]}', text))
+    word, num = kind(parts[-1])
+    said = has_word(num, text) if word == 'câu' else has_word(f'ví dụ {num}', text)
+    return said and (not part or len(parts) == 1 or has_word(f'phần {part[1]}', text))
 
 
 def and_list(items: list[str]) -> str:
@@ -103,34 +114,42 @@ def and_list(items: list[str]) -> str:
 
 
 def names(cs: list[str], all_labels: list[str]) -> str:
-    """Gọi một nhóm câu cho học sinh, chữ "câu" đứng trước mỗi số như giáo viên viết:
-    "Phần I câu 6, câu 7 và câu 9, Phần III câu 1 đến câu 5". Thiếu mọi ý a, b, c… của
+    """Gọi một nhóm câu cho học sinh, chữ "câu" (hay "ví dụ") đứng trước mỗi số như giáo viên viết:
+    "Phần I câu 6, câu 7 và câu 9, Phần III câu 1 đến câu 5", "ví dụ 2 và ví dụ 3". Thiếu mọi ý a, b, c… của
     một câu thì gọi cả câu; từ ba câu liền nhau thì gọi khoảng."""
     def head(c: str) -> str:
         return c.rsplit('.', 1)[0] if '.' in c else ''
 
-    groups: dict[str, list] = {}
+    def split(c: str) -> tuple[str, re.Match | None, str]:
+        word, num = kind(c.split('.')[-1])
+        return word, SUB.fullmatch(num), num
+
+    groups: dict[tuple[str, str], list] = {}
     for c in cs:
-        m = SUB.fullmatch(c.split('.')[-1])
-        siblings = [x for x in all_labels if head(x) == head(c) and (s := SUB.fullmatch(x.split('.')[-1])) and m
-                    and s[1] == m[1]]
-        item = int(m[1]) if m and (not m[2] or all(x in cs for x in siblings)) else c.split('.')[-1]
-        g = groups.setdefault(c.split('.')[0] if '.' in c else '', [])
+        word, m, num = split(c)
+        siblings = [x for x in all_labels if head(x) == head(c) and (s := split(x))[0] == word and s[1] and m
+                    and s[1][1] == m[1]]
+        item = int(m[1]) if m and (not m[2] or all(x in cs for x in siblings)) else num
+        g = groups.setdefault((c.split('.')[0] if '.' in c else '', word), [])
         if item not in g:
             g.append(item)
+    many_parts = len({key for key, _ in groups}) > 1
     out = []
-    for key, items in groups.items():
+    for (key, word), items in groups.items():
         words, i = [], 0
         while i < len(items):
             j = i
             while isinstance(items[i], int) and j + 1 < len(items) and items[j + 1] == items[j] + 1:
                 j += 1
-            words += [f'câu {items[i]} đến câu {items[j]}'] if j - i >= 2 else [f'câu {x}' for x in items[i:j + 1]]
+            words += ([f'{word} {items[i]} đến {word} {items[j]}'] if j - i >= 2
+                      else [f'{word} {x}' for x in items[i:j + 1]])
             i = j + 1
         part = re.fullmatch(r'P(\d+)', key, re.I)
-        prefix = f'Phần {part[1]} ' if part else f'Phần {key} ' if key and len(groups) > 1 else ''
-        out.append(prefix + and_list(words))
-    return ', '.join(out)
+        prefix = f'Phần {part[1]} ' if part else f'Phần {key} ' if key and many_parts else ''
+        out.append((prefix, words))
+    if not any(prefix for prefix, _ in out):  # cùng phần, chỉ khác câu và ví dụ: "ví dụ 1 và câu 2"
+        return and_list([w for _, words in out for w in words])
+    return ', '.join(prefix + and_list(words) for prefix, words in out)
 
 
 def reminder(h: dict, all_labels: list[str]) -> str:
@@ -140,7 +159,8 @@ def reminder(h: dict, all_labels: list[str]) -> str:
         said.append(f"Em còn {names(h['conThieu'], all_labels)}, em làm bổ sung nhé")
     if h['chuaLamLai']:
         s = names(h['chuaLamLai'], all_labels)
-        those = 'các câu đó' if re.search(r',| và | đến ', s) else 'câu đó'
+        word = 'ví dụ' if all(kind(c.split('.')[-1])[0] == 'ví dụ' for c in h['chuaLamLai']) else 'câu'
+        those = f'các {word} đó' if re.search(r',| và | đến ', s) else f'{word} đó'
         said.append(f'{s[0].upper()}{s[1:]} lần trước em chưa sửa lại, em kiểm tra lại {those} nhé')
     return '. '.join(said)
 
@@ -216,8 +236,12 @@ def parse(text: str, n_images: int) -> tuple[dict, list[str]]:
         elif many := sorted(i for i, paras in comments.items() if len(paras) > 1):
             problems.append('mỗi ảnh chỉ một đoạn nhận xét (gộp các câu sai của ảnh vào một đoạn, không để dòng trống): ảnh '
                             + ', '.join(map(str, many)))
+    if awkward := sorted({m[0] for paras in comments.values() for p in paras for m in AWKWARD.finditer(FORMULA.sub('', p))}):
+        problems.append('sau "chỗ em ghi …" nói thẳng "bị nhầm dấu", "bị nhầm công thức", không viết "có chỗ nhầm" '
+                        '(lặp chữ "chỗ", đọc ngượng): ' + ', '.join(f'"{a}"' for a in awkward))
     if bare := sorted({m[0] for paras in comments.values() for p in paras for m in BARE_LIST.finditer(FORMULA.sub('', p))}):
-        problems.append('chữ "câu" phải đứng trước mỗi số ("câu 13d, câu 17 và câu 18", "câu 13 đến câu 17"), đang viết: '
+        problems.append('chữ "câu" (hay "ví dụ") phải đứng trước mỗi số ("câu 13d, câu 17 và câu 18", "câu 13 đến câu 17", '
+                        '"ví dụ 1 và ví dụ 2"), đang viết: '
                         + ', '.join(f'"{b}"' for b in bare))
     if wrong_self := sorted({w.lower() for paras in comments.values() for p in paras
                              for w in SELF.findall(FORMULA.sub('', p))}):

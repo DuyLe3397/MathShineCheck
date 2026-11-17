@@ -39,6 +39,7 @@ Mọi người chấm đều đọc file này, nên chỉ ghi thứ họ cần: 
 5. **Tự luận**: mỗi câu `### <nhãn>`, rồi đề rút gọn một dòng, `Kết quả:` (kèm dạng tương đương chấp nhận) và điểm. Đáp án có lời giải thì thêm các bước, mỗi bước một dòng kèm điểm.
 
 - **Nhãn** ngắn, giữ số câu của đề: một phần thì `1`, `9b`; nhiều phần thì `I.1`, `II.1a`, `III.2`. Mỗi ý đúng/sai một nhãn.
+- **Ví dụ** (đề ghi "Ví dụ 1", "VD 1"): nhãn `VD<số>`, vd. `VD1`, `VD2a`, nhiều phần thì `P1.VD3`. Script gọi nhãn này là "ví dụ 1" khi nhận xét, nên đừng đặt ví dụ thành nhãn số trần như câu.
 - **Biểu điểm** theo đáp án. Không có thì tự định (thang 10, từng bước với câu tự luận).
 - **Công thức**: LaTeX chuẩn trong `\(…\)`: `\(x^{2}\)`, `\(\frac{1}{2}\)`, `\(\sqrt{3}\)`, `\(\widehat{ABC}=60^{\circ}\)`. Không viết kiểu máy tính (`x^2`, `sqrt(3)`, `1/2`) hay ký hiệu Unicode thay lệnh (`°`, `≤`, `π`).
 - Câu không có đáp án hoặc không đọc được: vẫn có dòng, cột Đáp án ghi `?`.

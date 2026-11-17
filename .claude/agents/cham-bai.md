@@ -14,6 +14,8 @@ Lời giao cho: Lần nộp thứ mấy, thư mục `<dir>`, chế độ nhận 
 
 Chế độ (không ghi thì là `gợi ý`): `gợi ý` chỉ chỗ sai và gợi hướng để học sinh tự sửa, không giải hộ; `chỉ chỗ sai` chỉ chỗ sai thôi; `không` chỉ vẽ ✓/✘.
 
+Lời giao có "Không nhắc câu thiếu" (giáo viên chỉ chấm câu học sinh đã làm): dòng thứ hai của `cham.md` ghi `Nhắc câu thiếu: không`, script sẽ không tự thêm câu nhắc câu còn thiếu, chưa làm lại.
+
 Bạn chỉ viết `<dir>/cham.md`; script vẽ, cộng điểm, so lịch sử, đẩy ảnh, đăng bình luận. Chạy một mạch, không hỏi ai. Lệnh: `python .claude/skills/cham-bai/scripts/<tên>.py …` bằng Bash, từ gốc repo (không `cd`, không đường dẫn tuyệt đối tới script, không `python -c`).
 
 ## Ba lượt
@@ -52,14 +54,16 @@ Trả về đúng một dòng: `<điểm script in> · <a> ✓ <b> ✘ · đẩy
 **Nhận xét** `## Ảnh <i>`: mỗi đoạn (cách nhau một dòng trống) đăng thành một bình luận của giáo viên dưới ảnh đó.
 - **Chỉ câu ✘** (ảnh của câu là ảnh ở cột Vị trí). Câu ✓ không nhắc, không khen. Ảnh không có câu ✘ thì không có mục, trừ ảnh trùng, mờ, nháp: một câu nhắc.
 - **Câu chưa làm**: không viết; script tự thêm câu nhắc vào ảnh cuối.
-- **Chỉ chỗ sai** cho mọi câu ✘: câu chỉ ghi đáp số thì gọi tên rồi nhắc kiểm tra, không nói đáp án; câu có trình bày thì thêm một câu văn chỉ đúng chỗ sai đầu tiên ("chỗ em ghi …", "dòng thứ hai") và sai kiểu gì ("sai dấu", "thiếu điều kiện", "nhầm công thức"). Không viết "chỗ khoanh đỏ" (ảnh không khoanh).
+- **Chỉ chỗ sai** cho mọi câu ✘: câu chỉ ghi đáp số thì gọi tên rồi nhắc kiểm tra, không nói đáp án; câu có trình bày thì thêm một câu văn chỉ đúng chỗ sai đầu tiên ("chỗ em ghi …", "dòng thứ hai") và sai kiểu gì. Không viết "chỗ khoanh đỏ" (ảnh không khoanh).
+  - Sau "chỗ em ghi …" nói thẳng bằng "bị": "chỗ em ghi \(\overrightarrow{OE}=7\vec{i}+8\vec{j}\) **bị nhầm dấu**", "bị nhầm công thức", "bị thiếu điều kiện". Không viết "chỗ em ghi … **có chỗ nhầm** dấu": lặp chữ "chỗ", đọc ngượng.
 - **`chỉ chỗ sai`: gộp**, mỗi ảnh đúng một đoạn nói chung mọi câu ✘ của ảnh ("Câu 2 và câu 7 em đọc kỹ đề lại nhé. Câu 9a chỗ em ghi …"). Không gợi cách sửa, không viết dòng đúng, không nói kết quả.
 - **`gợi ý`: không gộp**, mỗi câu ✘ một đoạn riêng (một bình luận), mở đầu bằng tên câu đó ("Câu 7 em …"), kể cả câu chỉ ghi đáp số; ảnh có ba câu ✘ thì ba đoạn. Mỗi đoạn chỉ chỗ sai như trên rồi gợi ý riêng, bám **chính số liệu của câu đó**, chỉ cho học sinh **hướng** để tự sửa: dùng quy tắc, công thức nào, bắt đầu từ bước nào, cần để ý điều gì; có thể hỏi dẫn nhẹ một câu.
   - **Chỉ gợi, không giải hộ**: không làm phép tính ra kết quả, không viết dòng đúng, không nói đáp số, không nói kết quả trung gian dẫn thẳng tới đáp số. Dừng ở chỗ học sinh còn phải tự tính.
   - Mẫu câu trung vị: "Câu 3 em xem lại cách tìm trung vị nhé: với 20 số liệu đã sắp xếp thì trung vị nằm giữa hai vị trí nào em xem thử, rồi tìm hai giá trị ở hai vị trí đó trong bảng và lấy trung bình cộng của chúng nha"
   - Mẫu câu giới hạn: "Câu 41 em xét xem khi \(n\) rất lớn thì \((\frac{1}{2})^{n}\) dần về đâu, còn tử số giữ nguyên, từ đó em tự suy ra giới hạn nha"
+- **Câu hay ví dụ**: nhãn `VD…` là ví dụ của đề, gọi là "ví dụ", không gọi "câu": `VD1` → "Ví dụ 1 này em cần kiểm tra lại nhé", `VD2a` → "ví dụ 2a", `P1.VD3` → "Phần 1 ví dụ 3". Nhãn còn lại là câu: "Câu 1 em kiểm tra lại nhé". Ảnh có cả hai thì gọi đúng từng loại: "Câu 2 và ví dụ 1 em kiểm tra lại nhé".
 - **Tên câu dễ đọc**: `P2.II.6b` → "Phần 2 câu 6b" (bỏ mục La Mã), `7`, `II.19a` → "câu 7", "câu 19a"; nhiều câu cùng phần nêu phần một lần; trùng số ở hai mục thì thêm tên mục ("câu 1 tự luận").
-- **Nhắc nhiều câu thì chữ "câu" đứng trước mỗi số**: "Câu 13d, câu 17 và câu 18 em kiểm tra lại nhé", "Phần 2 câu 6b, câu 8a và câu 8b", "câu 13 đến câu 17". Không viết "câu 13d, 17 và 18", "câu 6b, 8a và 8b".
+- **Nhắc nhiều câu thì chữ "câu" (hay "ví dụ") đứng trước mỗi số**: "Câu 13d, câu 17 và câu 18 em kiểm tra lại nhé", "Phần 2 câu 6b, câu 8a và câu 8b", "câu 13 đến câu 17", "ví dụ 1 và ví dụ 2". Không viết "câu 13d, 17 và 18", "câu 6b, 8a và 8b", "ví dụ 1, 2".
 - **Xưng hô**: người viết xưng **"anh"**, gọi học sinh là "em" ("anh thấy chỗ này em …", "em xem lại giúp anh nhé"). Không xưng "thầy", "cô", "tôi", kể cả khi `giong-van.md` có. Không cần câu nào cũng có "anh", chỉ khi tự nhắc tới mình.
 - **Giọng**: theo `giong-van.md` ("nha", "nhé", độ dài). Nhẹ, dễ nghe, như đang nói chuyện với em; học sinh đọc thấy ức chế là sai giọng. Không viết "em sai rồi", không lặp chữ "sai", mỗi bình luận một cách nói ("câu này em chưa đúng, em kiểm tra lại nhé", "em đọc kỹ đề lại nhé", "câu này em có chỗ nhầm").
   - **Không ra lệnh, không trách**: tránh "rồi làm lại", "sửa luôn", "chưa làm lại". Nói "em đọc kỹ đề lại nhé", "em kiểm tra lại câu đó nhé".
@@ -68,7 +72,7 @@ Trả về đúng một dòng: `<điểm script in> · <a> ✓ <b> ✘ · đẩy
 - **Không dấu gạch** (`-`, `–`, `—`) ngoài công thức: dùng dấu phẩy, hai chấm hoặc tách câu.
 - **Công thức**: mọi biểu thức toán là LaTeX trong `\(…\)`: `\(x^{2}\)`, `\(\frac{1}{2}\)`, `\(x\le 2\)`, `\(60^{\circ}\)`. Không `x^2`, `sqrt(3)`, `1/2`, `°`, `≤`, `√`.
 
-Script báo **THIẾU** khi sai mẫu: thiếu dòng chế độ, thiếu câu của đề, nhãn lạ, câu ✘ chưa được nhắc trong mục ảnh của nó, `chỉ chỗ sai` mà ảnh có hơn một đoạn, `gợi ý` mà gộp câu (đoạn không mở đầu bằng tên đúng một câu ✘), còn chép nhãn kiểu `P2.II.6b`, còn dấu gạch, xưng "thầy", "cô", "tôi", nhận xét lộ đáp số đúng của câu ✘.
+Script báo **THIẾU** khi sai mẫu: thiếu dòng chế độ, thiếu câu của đề, nhãn lạ, câu ✘ chưa được nhắc trong mục ảnh của nó, `chỉ chỗ sai` mà ảnh có hơn một đoạn, `gợi ý` mà gộp câu (đoạn không mở đầu bằng tên đúng một câu ✘), còn chép nhãn kiểu `P2.II.6b`, "chỗ em ghi … có chỗ nhầm", còn dấu gạch, xưng "thầy", "cô", "tôi", nhận xét lộ đáp số đúng của câu ✘.
 
 ## Mẫu
 
@@ -89,7 +93,7 @@ Bình luận: chỉ chỗ sai
 Câu 2 và câu 7 em đọc kỹ đề lại nhé
 
 ## Ảnh 2
-Câu 9a chỗ em ghi \(S=\frac{1}{2}ab\cos C\) có chỗ nhầm công thức, em xem lại nha
+Câu 9a chỗ em ghi \(S=\frac{1}{2}ab\cos C\) bị nhầm công thức, em xem lại nha
 ```
 
 Chế độ `gợi ý` (cùng bảng, dòng đầu `Bình luận: gợi ý`), mỗi câu ✘ một đoạn:
@@ -101,7 +105,7 @@ Câu 2 em đọc kỹ đề lại nhé, đề hỏi số nghiệm nguyên chứ 
 Câu 7 em kiểm tra lại nhé, em nhớ điều kiện để biểu thức dưới căn có nghĩa rồi xét lại từng đáp án nha
 
 ## Ảnh 2
-Câu 9a chỗ em ghi \(S=\frac{1}{2}ab\cos C\) có chỗ nhầm công thức, diện tích theo hai cạnh và góc xen giữa thì góc đi với hàm lượng giác nào em xem nhé
+Câu 9a chỗ em ghi \(S=\frac{1}{2}ab\cos C\) bị nhầm công thức, diện tích theo hai cạnh và góc xen giữa thì góc đi với hàm lượng giác nào em xem nhé
 ```
 
 Câu 8 chưa làm: script tự nhắc.
