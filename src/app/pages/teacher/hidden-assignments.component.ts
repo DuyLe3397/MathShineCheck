@@ -1,4 +1,4 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, HostListener, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -234,7 +234,15 @@ import { SchoolClass, Group, Student, Assignment } from '../../models';
         justify-content: space-between;
         gap: 12px;
         flex-wrap: wrap;
-        margin-bottom: 16px;
+        /* Dính ở mép trên vùng cuộn, phủ kín phần đệm của thẻ */
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        background: #fff;
+        margin: -24px -24px 16px;
+        padding: 16px 24px;
+        border-radius: 12px 12px 0 0;
+        border-bottom: 1px solid #e2e8f0;
 
         h3 {
           margin: 0;
@@ -242,10 +250,24 @@ import { SchoolClass, Group, Student, Assignment } from '../../models';
           color: #1e293b;
         }
 
-        span {
+        .count {
           font-size: 0.85rem;
           color: #64748b;
         }
+      }
+
+      .detail-title {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .detail-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-left: auto;
       }
 
       .assignment-row {
@@ -282,14 +304,6 @@ import { SchoolClass, Group, Student, Assignment } from '../../models';
       .assignment-title {
         flex: 1;
         color: #1e293b;
-      }
-
-      .actions {
-        display: flex;
-        justify-content: flex-end;
-        align-items: center;
-        gap: 10px;
-        margin-top: 20px;
       }
 
       .save-status {
@@ -431,9 +445,21 @@ import { SchoolClass, Group, Student, Assignment } from '../../models';
               <div class="empty-state" *ngIf="!selectedStudent">Chọn một học sinh để ẩn hoặc hiện bài tập.</div>
 
               <ng-container *ngIf="selectedStudent">
+                <!-- Dòng đầu thẻ dính ở mép trên khi cuộn; Lưu ở góc phải, Enter ở đâu trên trang cũng là Lưu -->
                 <div class="detail-header">
-                  <h3>{{ selectedStudent.fullName }}</h3>
-                  <span>Hiện {{ assignments.length - draftHidden.size }} / {{ assignments.length }} bài</span>
+                  <div class="detail-title">
+                    <h3>{{ selectedStudent.fullName }}</h3>
+                    <span class="count">Hiện {{ assignments.length - draftHidden.size }} / {{ assignments.length }} bài</span>
+                  </div>
+                  <div class="detail-actions">
+                    <span class="save-status" [class.error]="saveError" *ngIf="saveMessage">{{ saveMessage }}</span>
+                    <button class="btn btn-outline" (click)="showAll()" [disabled]="saving || draftHidden.size === 0">
+                      Hiện tất cả
+                    </button>
+                    <button class="btn btn-primary" (click)="save()" [disabled]="saving || !isDirty" title="Lưu (Enter)">
+                      {{ saving ? 'Đang lưu...' : 'Lưu' }}
+                    </button>
+                  </div>
                 </div>
 
                 <div class="empty-state" *ngIf="assignments.length === 0">Nhóm chưa có bài tập.</div>
@@ -448,15 +474,6 @@ import { SchoolClass, Group, Student, Assignment } from '../../models';
                   <span class="assignment-title">{{ a.title }}</span>
                 </label>
 
-                <div class="actions">
-                  <span class="save-status" [class.error]="saveError" *ngIf="saveMessage">{{ saveMessage }}</span>
-                  <button class="btn btn-outline" (click)="showAll()" [disabled]="saving || draftHidden.size === 0">
-                    Hiện tất cả
-                  </button>
-                  <button class="btn btn-primary" (click)="save()" [disabled]="saving || !isDirty">
-                    {{ saving ? 'Đang lưu...' : 'Lưu' }}
-                  </button>
-                </div>
               </ng-container>
             </div>
           </div>
@@ -553,6 +570,14 @@ export class HiddenAssignmentsComponent implements OnInit {
   showAll(): void {
     this.draftHidden = new Set();
     this.saveMessage = '';
+  }
+
+  /** Enter ở đâu trên trang cũng là Lưu (trừ khi bộ gõ đang ghép chữ); chưa có thay đổi thì không làm gì. */
+  @HostListener('document:keydown', ['$event'])
+  onEnter(e: KeyboardEvent): void {
+    if (e.key !== 'Enter' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    if (this.selectedStudent && this.isDirty && !this.saving) this.save();
   }
 
   async save(): Promise<void> {
