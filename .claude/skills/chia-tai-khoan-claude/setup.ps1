@@ -4,9 +4,9 @@
   lệnh claude-a / claude-b trong PowerShell, và wrapper để Antigravity IDE tự chọn tài khoản theo thư mục dự án.
 
 .PARAMETER PathsA
-  Thư mục dùng tài khoản chính A, phân cách bằng dấu ;  (tùy chọn — thư mục không khai báo vốn đã dùng A).
+  Thư mục dùng tài khoản chính A, phân cách bằng dấu ;  (bắt buộc, ít nhất 1). A chỉ dùng ở các thư mục này.
 .PARAMETER PathsB
-  Thư mục dùng tài khoản phụ B, phân cách bằng dấu ;  (bắt buộc, ít nhất 1).
+  Thư mục dùng tài khoản phụ B, phân cách bằng dấu ;  (tùy chọn — mọi thư mục không khai báo đã mặc định dùng B).
 .PARAMETER DryRun
   Chỉ in kế hoạch, không sửa gì.
 
@@ -14,8 +14,8 @@
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -PathsA "<thư mục A>" -PathsB "<thư mục B1>;<thư mục B2>" -DryRun
 #>
 param(
-    [string]$PathsA = '',
-    [Parameter(Mandatory = $true)][string]$PathsB,
+    [Parameter(Mandatory = $true)][string]$PathsA,
+    [string]$PathsB = '',
     [switch]$DryRun
 )
 
@@ -76,10 +76,10 @@ function Split-Paths([string]$s, [string]$label) {
 Section 'Đầu vào và môi trường'
 $ListA = Split-Paths $PathsA 'A'
 $ListB = Split-Paths $PathsB 'B'
-if ($ListB.Count -eq 0) { throw 'Cần ít nhất 1 thư mục cho tài khoản phụ B (-PathsB).' }
+if ($ListA.Count -eq 0) { throw 'Cần ít nhất 1 thư mục cho tài khoản chính A (-PathsA).' }
 foreach ($a in $ListA) { foreach ($b in $ListB) { if ($a -ieq $b) { throw "Thư mục vừa khai báo A vừa khai báo B: $a" } } }
-Info "Tài khoản chính A (~/.claude): $(if ($ListA.Count) { $ListA -join ' ; ' } else { '(không khai báo — mặc định cho mọi thư mục khác)' })"
-Info "Tài khoản phụ  B (~/.claude-b): $($ListB -join ' ; ')"
+Info "Tài khoản chính A (~/.claude):   $($ListA -join ' ; ')"
+Info "Tài khoản phụ  B (~/.claude-b): $(if ($ListB.Count) { $ListB -join ' ; ' } else { '(không khai báo riêng)' }) + mọi thư mục khác"
 if ($DryRun) { Info 'Chế độ DryRun: không sửa file nào.' }
 
 $claudeCmd = Get-Command claude -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -254,22 +254,27 @@ if (Test-Path $MapFile) {
         if (-not $line -or $line.StartsWith('#')) { continue }
         $eq = $line.IndexOf('=')
         if ($eq -le 0) { continue }
-        $map[$line.Substring(0, $eq).Trim().TrimEnd('\', '/')] = $line.Substring($eq + 1).Trim()
+        $v = $line.Substring($eq + 1).Trim()
+        if ($v -ieq 'default') { $v = 'A' }   # định dạng cũ: "default" = tài khoản A
+        $map[$line.Substring(0, $eq).Trim().TrimEnd('\', '/')] = $v
     }
 }
 $before = @{}
 foreach ($k in $map.Keys) { $before[$k] = $map[$k] }
-foreach ($p in $ListA) { $map[$p] = 'default' }
+foreach ($p in $ListA) { $map[$p] = 'A' }
 foreach ($p in $ListB) { $map[$p] = $BValue }
+$map.Remove('*'); $map['*'] = $BValue   # mọi thư mục khác -> B, luôn ở cuối file
 foreach ($k in $map.Keys) {
-    $acc = if ($map[$k] -ieq 'default') { 'A (chính)' } elseif ($map[$k] -ieq $BValue) { 'B (phụ)' } else { $map[$k] }
+    $acc = if ($map[$k] -ieq 'A') { 'A (chính)' } elseif ($map[$k] -ieq $BValue) { 'B (phụ)' } else { $map[$k] }
     $state = if (-not $before.ContainsKey($k)) { 'mới' } elseif ($before[$k] -ne $map[$k]) { 'đổi' } else { 'giữ nguyên' }
-    Info ("{0,-11} {1} -> {2}" -f "[$state]", $k, $acc)
+    $name = if ($k -eq '*') { '* (mọi thư mục khác)' } else { $k }
+    Info ("{0,-11} {1} -> {2}" -f "[$state]", $name, $acc)
 }
 $header = @(
-    '# Gán thư mục dự án -> thư mục cấu hình Claude Code. Mỗi dòng: <thư mục dự án> = <thư mục cấu hình | default>'
+    '# Gán thư mục dự án -> tài khoản Claude Code. Mỗi dòng: <thư mục dự án> = <A | thư mục cấu hình>'
+    '# - A = tài khoản chính (~/.claude). Thư mục cấu hình khác (vd %USERPROFILE%\.claude-b) = tài khoản đó.'
     '# - Áp dụng cho cả thư mục con; nhiều dòng cùng khớp thì đường dẫn dài nhất thắng.'
-    '# - "default" = tài khoản chính A (~/.claude). Thư mục không có trong danh sách cũng dùng A.'
+    '# - Dòng "* = ..." áp dụng cho mọi thư mục không có trong danh sách.'
     '# - Sửa xong: Developer: Reload Window (hoặc đóng/mở lại khung chat Claude Code) để áp dụng.'
     ''
 )
@@ -345,15 +350,22 @@ if (-not $DryRun) {
     $out = & powershell.exe -NoLogo -Command "if (Get-Command claude-a, claude-b -ErrorAction SilentlyContinue | Measure-Object | Where-Object Count -eq 2) { 'OK' } else { 'MISSING' }"
     if ("$out" -match 'OK') { Info 'PowerShell mới có lệnh claude-a và claude-b: OK' } else { Warn "PowerShell mới chưa thấy claude-a/claude-b: $out" }
 
-    Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue  # chỉ trong tiến trình này
-    foreach ($k in $map.Keys) {
+    # Đặt sẵn một giá trị dò (chỉ trong tiến trình này) để chứng minh thư mục A thật sự gỡ được biến.
+    $env:CLAUDE_CONFIG_DIR = 'PROBE'
+    $checks = [ordered]@{}
+    foreach ($k in $map.Keys) { if ($k -ne '*') { $checks[$k] = $map[$k] } }
+    $checks[$env:WINDIR] = $map['*']   # một thư mục không có trong danh sách -> dòng "*"
+    foreach ($k in $checks.Keys) {
         if (-not (Test-Path -LiteralPath $k)) { Info "Bỏ qua kiểm tra (thư mục chưa có): $k"; continue }
         Push-Location -LiteralPath $k
         try { $got = (& $WrapExe $env:ComSpec /d /c 'echo %CLAUDE_CONFIG_DIR%' | Select-Object -First 1).Trim() } finally { Pop-Location }
-        $expect = if ($map[$k] -ieq 'default') { '%CLAUDE_CONFIG_DIR%' } else { [Environment]::ExpandEnvironmentVariables($map[$k]) }
-        $label = if ($map[$k] -ieq 'default') { 'A' } else { 'B' }
-        if ($got -ieq $expect) { Info "Wrapper tại $k -> tài khoản $label`: OK" } else { Warn "Wrapper tại $k cho '$got', mong đợi '$expect'" }
+        $isA = $checks[$k] -ieq 'A'
+        $expect = if ($isA) { '%CLAUDE_CONFIG_DIR%' } else { [Environment]::ExpandEnvironmentVariables($checks[$k]) }
+        $label = if ($isA) { 'A' } else { 'B' }
+        $name = if ($k -eq $env:WINDIR) { "$k (thư mục ngoài danh sách)" } else { $k }
+        if ($got -ieq $expect) { Info "Wrapper tại $name -> tài khoản $label`: OK" } else { Warn "Wrapper tại $name cho '$got', mong đợi '$expect'" }
     }
+    Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue
 }
 
 # ---------- Tổng kết ----------

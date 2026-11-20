@@ -36,8 +36,11 @@ static class Program
         }
         psi.Arguments = sb.ToString();
         psi.WorkingDirectory = cwd;
-        if (configDir != null) psi.EnvironmentVariables["CLAUDE_CONFIG_DIR"] = configDir;
-        // configDir == null: leave the inherited environment untouched (account A by default).
+        // null: no rule matched -> leave the inherited environment untouched.
+        // "":   account A -> run without CLAUDE_CONFIG_DIR (default ~/.claude).
+        // path: run with CLAUDE_CONFIG_DIR = path.
+        if (configDir == "") psi.EnvironmentVariables.Remove("CLAUDE_CONFIG_DIR");
+        else if (configDir != null) psi.EnvironmentVariables["CLAUDE_CONFIG_DIR"] = configDir;
 
         Log(baseDir, cwd, configDir);
 
@@ -50,26 +53,33 @@ static class Program
         }
     }
 
-    // Returns the config dir for cwd; "default" or no match -> null (keep inherited env).
+    // accounts.txt lines: "<folder> = <value>", plus an optional "* = <value>" for every other folder.
+    // value "A" (or legacy "default") = account A; anything else = a config dir (%ENV% expanded).
+    // Returns "" for account A, a path for a config dir, or null when nothing matches.
     static string ResolveConfigDir(string mapFile, string cwd)
     {
         if (!File.Exists(mapFile)) return null;
         string dir = Norm(cwd);
         string best = null; int bestLen = -1;
+        string fallback = null;
         foreach (string raw in File.ReadAllLines(mapFile, Encoding.UTF8))
         {
             string line = raw.Trim();
             if (line.Length == 0 || line.StartsWith("#")) continue;
             int eq = line.IndexOf('=');
             if (eq <= 0) continue;
-            string prefix = Norm(line.Substring(0, eq).Trim());
+            string key = line.Substring(0, eq).Trim();
             string value = line.Substring(eq + 1).Trim();
+            if (key == "*") { fallback = value; continue; }
+            string prefix = Norm(key);
             bool match = dir.Equals(prefix, StringComparison.OrdinalIgnoreCase)
                       || dir.StartsWith(prefix + "\\", StringComparison.OrdinalIgnoreCase);
             if (match && prefix.Length > bestLen) { best = value; bestLen = prefix.Length; }
         }
-        if (best == null || best.Equals("default", StringComparison.OrdinalIgnoreCase)) return null;
-        return Environment.ExpandEnvironmentVariables(best);
+        string chosen = best ?? fallback;
+        if (chosen == null) return null;
+        if (chosen.Equals("A", StringComparison.OrdinalIgnoreCase) || chosen.Equals("default", StringComparison.OrdinalIgnoreCase)) return "";
+        return Environment.ExpandEnvironmentVariables(chosen);
     }
 
     static string Norm(string p)
@@ -84,7 +94,7 @@ static class Program
         {
             File.AppendAllText(Path.Combine(baseDir, "wrapper.log"),
                 DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  cwd=" + cwd +
-                "  CLAUDE_CONFIG_DIR=" + (configDir ?? "(default ~/.claude)") + Environment.NewLine,
+                "  CLAUDE_CONFIG_DIR=" + (configDir == null ? "(unchanged)" : configDir == "" ? "(account A, ~/.claude)" : configDir) + Environment.NewLine,
                 Encoding.UTF8);
         }
         catch { }
