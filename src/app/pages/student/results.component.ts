@@ -61,8 +61,13 @@ import { FormulaPreviewComponent } from '../../shared/math/formula-preview.compo
         line-height: 1;
       }
 
-      /* Tên bài đang chấm / đang xem: tối đa 2 dòng, dài hơn thì "…" */
+      /* Tên bài đang chấm / đang xem: tối đa 2 dòng, dài hơn thì "…"; dính ở mép trên khi lướt xuống.
+         z-index dưới nút Làm mới (100) và các popup (150+) để không che chúng. */
       .assignment-bar {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
         background: #fff;
         border-bottom: 1px solid #e2e8f0;
         padding: 8px 16px;
