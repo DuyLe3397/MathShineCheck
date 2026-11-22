@@ -73,6 +73,22 @@ import { firstValueFrom } from 'rxjs';
         font-size: 1.15rem;
         font-weight: 600;
       }
+      /* Tên bài đang chấm / đang xem: tối đa 2 dòng, dài hơn thì "…" */
+      .assignment-bar {
+        background: #fff;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 8px 16px;
+        font-size: 0.95rem;
+        color: #334155;
+        line-height: 1.4;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .assignment-bar strong {
+        color: #0f172a;
+      }
       .app-header .sub {
         font-size: 0.8rem;
         opacity: 0.85;
@@ -655,6 +671,9 @@ import { firstValueFrom } from 'rxjs';
       <app-refresh-button [action]="refresh" [top]="72" [disabled]="loading || !submission" />
       <a class="profile-link" routerLink="/teacher/profile">Hồ sơ</a>
     </div>
+    <div class="assignment-bar" *ngIf="submission && assignmentTitle" [title]="assignmentTitle">
+      Bài: <strong>{{ assignmentTitle }}</strong> · Lần {{ submission.attemptNumber || 1 }}
+    </div>
 
     <div class="container" *ngIf="!loading">
       <div class="nav-bar">
@@ -986,6 +1005,8 @@ export class GradingComponent implements OnInit, OnDestroy {
   private savedScore: number | null = null;
   private savedComment = '';
 studentName = '';
+  /** Tên Bài tập của Lần nộp đang chấm, hiện ngay dưới thanh đầu trang. */
+  assignmentTitle = '';
   studentId = '';
   currentImageUrl = '';
 
@@ -1070,11 +1091,13 @@ studentName = '';
       .getGradeBySubmission(this.submissionId)
       .subscribe((grade) => this.applyGrade(grade));
 
-    const [student] = await Promise.all([
+    const [student, assignment] = await Promise.all([
       this.firestoreService.getStudent(submission.studentId),
+      this.firestoreService.getAssignment(submission.assignmentId),
       this.loadImage(this.currentPage),
     ]);
     this.studentName = student?.fullName || '';
+    this.assignmentTitle = assignment?.title || '';
     this.loadComments();
     this.loading = false;
 

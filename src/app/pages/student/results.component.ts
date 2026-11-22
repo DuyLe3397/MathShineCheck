@@ -61,6 +61,22 @@ import { FormulaPreviewComponent } from '../../shared/math/formula-preview.compo
         line-height: 1;
       }
 
+      /* Tên bài đang chấm / đang xem: tối đa 2 dòng, dài hơn thì "…" */
+      .assignment-bar {
+        background: #fff;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 8px 16px;
+        font-size: 0.95rem;
+        color: #334155;
+        line-height: 1.4;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .assignment-bar strong {
+        color: #0f172a;
+      }
       .page-header h2 {
         margin: 0;
         font-size: 1.15rem;
@@ -513,6 +529,11 @@ import { FormulaPreviewComponent } from '../../shared/math/formula-preview.compo
         Xem bài làm của bạn khác
       </button>
     </div>
+    @if (submission() && assignmentTitle()) {
+      <div class="assignment-bar" [title]="assignmentTitle()">
+        Bài: <strong>{{ assignmentTitle() }}</strong> · Lần {{ submission()!.attemptNumber || 1 }}
+      </div>
+    }
 
     <div class="container">
       @if (loading()) {
@@ -793,6 +814,8 @@ export class ResultsComponent implements OnInit {
   savingEdit = signal(false);
   imagesLoading = signal(true);
   submission = signal<Submission | null>(null);
+  /** Tên Bài tập của Lần nộp này, hiện ngay dưới thanh đầu trang. */
+  assignmentTitle = signal('');
   assignmentId = '';
   profile = this.authService.currentProfile;
 
@@ -811,6 +834,10 @@ export class ResultsComponent implements OnInit {
       }
       this.submission.set(sub);
       this.assignmentId = sub.assignmentId;
+      this.firestoreService
+        .getAssignment(sub.assignmentId)
+        .then((a) => this.assignmentTitle.set(a?.title || ''))
+        .catch(() => {});
       this.loadGrade(sub);
       this.loadSubmissionImages(sub);
       this.firestoreService
