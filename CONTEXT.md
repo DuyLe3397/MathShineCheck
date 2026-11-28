@@ -27,7 +27,7 @@ Bảng trên trang Thống kê khi chọn một học sinh: một dòng duy nh�
 _Avoid_: thống kê cá nhân, bảng chi tiết
 
 **Chế độ hiển thị điểm**:
-Công tắc trên trang Thống kê, áp dụng cho cả Bảng điểm nhóm và Bảng điểm học sinh: **Điểm cao nhất** (mỗi ô một điểm cao nhất của bài đó) hoặc **Mọi lần nộp** (mỗi ô liệt kê kết quả từng Lần nộp theo thứ tự lần, giữ đúng số lần thật kể cả khi có lần đã bị xóa; Lần nộp chờ chấm ghi "chờ", Chấm không điểm ghi "-"). Chỉ đổi phần hiển thị: điểm trung bình, Độ đủ điểm và thứ tự xếp hạng luôn tính theo điểm cao nhất mỗi bài.
+Công tắc trên trang Thống kê, áp dụng cho cả Bảng điểm nhóm và Bảng điểm học sinh: **Điểm cao nhất** (mỗi ô một điểm cao nhất của bài đó; còn Lần nộp chờ chấm thì ô ghi "chấm" dù đã có điểm, mở Lần nộp chờ đầu tiên; chỉ có Chấm không điểm thì ghi "-" và mở được Lần nộp đó; chưa nộp thì "-" không mở được) hoặc **Mọi lần nộp** (mỗi ô liệt kê kết quả từng Lần nộp theo thứ tự lần, giữ đúng số lần thật kể cả khi có lần đã bị xóa; Lần nộp chờ chấm ghi "chờ", Chấm không điểm ghi "-"). Chỉ đổi phần hiển thị: điểm trung bình, Độ đủ điểm và thứ tự xếp hạng luôn tính theo điểm cao nhất mỗi bài.
 _Avoid_: xem chi tiết, lịch sử điểm
 
 **Độ đủ điểm**:

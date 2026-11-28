@@ -92,6 +92,24 @@ export function attemptsOf(submissions: Submission[], grades: Grade[]): AttemptR
     .map(([attempt, v]) => (v.submissionId ? { attempt, score: v.score, submissionId: v.submissionId } : { attempt, score: v.score }));
 }
 
+/**
+ * Ô ở chế độ Điểm cao nhất (CONTEXT.md, Chế độ hiển thị điểm):
+ * còn Lần nộp chờ chấm → "chấm", mở lần chờ đầu tiên; có điểm → điểm cao nhất, mở lần đạt điểm đó;
+ * chỉ có Chấm không điểm → "-", mở lần đó (sau cùng); chưa nộp → "-", không mở được.
+ */
+export interface BestCell {
+  kind: 'pending' | 'score' | 'ungraded' | 'none';
+  attempt?: AttemptResult;
+}
+
+export function bestCell(attempts: AttemptResult[], best: number | null): BestCell {
+  const pending = attempts.find(a => a.score === null && a.submissionId);
+  if (pending) return { kind: 'pending', attempt: pending };
+  if (best !== null) return { kind: 'score', attempt: bestAttempt(attempts, best) };
+  const ungraded = [...attempts].reverse().find(a => a.score === 0 && a.submissionId);
+  return ungraded ? { kind: 'ungraded', attempt: ungraded } : { kind: 'none' };
+}
+
 /** Lần nộp đạt điểm cao nhất (bằng nhau thì lần sau cùng) và có mã Lần nộp, để mở trang chấm. */
 export function bestAttempt(attempts: AttemptResult[], best: number | null): AttemptResult | undefined {
   if (best === null) return undefined;

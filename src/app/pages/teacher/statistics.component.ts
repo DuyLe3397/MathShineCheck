@@ -15,6 +15,7 @@ import {
   attemptsLine,
   attemptsOf,
   bestAttempt,
+  bestCell,
   formatAttemptScore,
   rankStudentRows,
   ScopedStudentRow,
@@ -407,6 +408,11 @@ import { bestScore } from '../../shared/score';
         padding: 0 3px;
         transition: transform 0.12s ease, background 0.12s ease;
       }
+      /* Ô Điểm cao nhất còn Lần nộp chờ chấm */
+      .score-pending {
+        color: #ea580c;
+        font-weight: 800;
+      }
       /* Dòng "Lần N: điểm" vẫn mỗi lần một dòng, phóng to từ mép trái */
       .attempt-line.score-link {
         display: block;
@@ -770,21 +776,21 @@ import { bestScore } from '../../shared/score';
                               >{{ formatAttemptScore(a.score) }}</span>{{ last ? '' : ' → ' }}
                             </ng-container>
                           </ng-container>
-                          <ng-container *ngIf="!showAllAttempts && g.score !== null; else naTpl">
-                            <span
-                              [class.score-high]="g.score >= 8"
-                              [class.score-mid]="g.score >= 5 && g.score < 8"
-                              [class.score-low]="g.score < 5"
-                              [class.score-link]="!!bestAttempt(g.attempts, g.score)"
-                              [title]="bestAttempt(g.attempts, g.score) ? 'Mở trang chấm Lần ' + bestAttempt(g.attempts, g.score)!.attempt : ''"
-                              (click)="openAttempt(bestAttempt(g.attempts, g.score))"
-                            >
-                              {{ g.score }}
-                            </span>
+                          <!-- Điểm cao nhất: "chấm" khi còn lần chờ, điểm cao nhất, hoặc "-" (CONTEXT.md, Chế độ hiển thị điểm) -->
+                          <ng-container *ngIf="!showAllAttempts">
+                            <ng-container *ngIf="bestCell(g.attempts, g.score) as c">
+                              <span
+                                [class.score-high]="c.kind === 'score' && g.score! >= 8"
+                                [class.score-mid]="c.kind === 'score' && g.score! >= 5 && g.score! < 8"
+                                [class.score-low]="c.kind === 'score' && g.score! < 5"
+                                [class.score-pending]="c.kind === 'pending'"
+                                [class.score-na]="c.kind === 'ungraded' || c.kind === 'none'"
+                                [class.score-link]="!!c.attempt"
+                                [title]="c.attempt ? 'Mở trang chấm Lần ' + c.attempt.attempt : ''"
+                                (click)="openAttempt(c.attempt)"
+                              >{{ c.kind === 'score' ? g.score : c.kind === 'pending' ? 'chấm' : '-' }}</span>
+                            </ng-container>
                           </ng-container>
-                          <ng-template #naTpl>
-                            <span class="score-na" *ngIf="!showAllAttempts">-</span>
-                          </ng-template>
                         </td>
                         <td>
                           <span class="avg-cell" *ngIf="row.filteredAverage !== null">{{ row.filteredAverage }}</span>
@@ -843,6 +849,7 @@ export class StatisticsComponent implements OnInit, OnDestroy {
 
   readonly attemptsLine = attemptsLine;
   readonly bestAttempt = bestAttempt;
+  readonly bestCell = bestCell;
 
   /** Mở trang chấm đúng Lần nộp đó ở tab mới. */
   openAttempt(a?: { submissionId?: string }): void {

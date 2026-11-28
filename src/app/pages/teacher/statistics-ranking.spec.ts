@@ -3,6 +3,7 @@ import {
   attemptsLine,
   attemptsOf,
   bestAttempt,
+  bestCell,
   formatAttemptScore,
   rankStudentRows,
   StudentGradeRow,
@@ -165,6 +166,28 @@ describe('bestAttempt', () => {
     expect(bestAttempt(attempts, 8)?.submissionId).toBe('s3');
     expect(bestAttempt(attempts, 9)).toBeUndefined();
     expect(bestAttempt(attempts, null)).toBeUndefined();
+  });
+});
+
+describe('bestCell (chế độ Điểm cao nhất)', () => {
+  it('còn lần chờ thì "chấm", mở lần chờ đầu tiên, kể cả khi đã có điểm', () => {
+    const c = bestCell([
+      { attempt: 1, score: 6, submissionId: 's1' },
+      { attempt: 2, score: null, submissionId: 's2' },
+      { attempt: 3, score: null, submissionId: 's3' },
+    ], 6);
+    expect(c.kind).toBe('pending');
+    expect(c.attempt?.submissionId).toBe('s2');
+  });
+  it('có điểm thì mở lần đạt điểm cao nhất', () => {
+    const c = bestCell([{ attempt: 1, score: 6, submissionId: 's1' }, { attempt: 2, score: 9, submissionId: 's2' }], 9);
+    expect(c).toEqual({ kind: 'score', attempt: { attempt: 2, score: 9, submissionId: 's2' } });
+  });
+  it('chỉ Chấm không điểm thì "-" mở lần sau cùng; chưa nộp thì không mở được', () => {
+    const c = bestCell([{ attempt: 1, score: 0, submissionId: 's1' }, { attempt: 2, score: 0, submissionId: 's2' }], null);
+    expect(c.kind).toBe('ungraded');
+    expect(c.attempt?.submissionId).toBe('s2');
+    expect(bestCell([], null)).toEqual({ kind: 'none' });
   });
 });
 
