@@ -352,6 +352,9 @@ import { firstValueFrom } from 'rxjs';
         }
         .col-right {
           position: sticky;
+          /* sticky tạo lớp riêng: phải nằm trên lớp phủ đóng menu (.menu-overlay, z 40), nếu không menu
+             Sửa/Xóa bình luận bên trong bị lớp phủ che, bấm vào chỉ đóng menu. Dưới dòng tên bài (z 50). */
+          z-index: 45;
           top: calc(var(--bar-h, 0px) + 8px);
           max-height: calc(100vh - var(--bar-h, 0px) - 16px);
           display: flex;
