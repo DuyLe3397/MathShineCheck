@@ -1,5 +1,6 @@
 import {
   Component,
+  HostBinding,
   HostListener,
   OnDestroy,
   inject,
@@ -337,6 +338,38 @@ import { firstValueFrom } from 'rxjs';
         padding: 1rem;
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
         margin-bottom: 1rem;
+      }
+      /* Màn hình rộng: 2 cột, cột phải (nhận xét + khối điểm) dính ngay dưới dòng tên bài, cao vừa màn hình */
+      @media (min-width: 1000px) {
+        .container {
+          max-width: none;
+        }
+        .grade-layout {
+          display: grid;
+          grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+          gap: 1rem;
+          align-items: start;
+        }
+        .col-right {
+          position: sticky;
+          top: calc(var(--bar-h, 0px) + 8px);
+          max-height: calc(100vh - var(--bar-h, 0px) - 16px);
+          display: flex;
+          flex-direction: column;
+          gap: 0.75rem;
+        }
+        .col-right #comments-section {
+          flex: 1 1 auto;
+          min-height: 120px;
+          overflow-y: auto;
+          margin-bottom: 0;
+        }
+        .col-right .bottom-panel {
+          flex: none;
+          margin-bottom: 0;
+          max-height: 60vh;
+          overflow-y: auto;
+        }
       }
       .form-row {
         display: flex;
@@ -676,11 +709,14 @@ import { firstValueFrom } from 'rxjs';
       <app-refresh-button [action]="refresh" [top]="72" [disabled]="loading || !submission" />
       <a class="profile-link" routerLink="/teacher/profile">Hồ sơ</a>
     </div>
-    <div class="assignment-bar" *ngIf="submission && assignmentTitle" [title]="assignmentTitle">
+    <div class="assignment-bar" #asgBar *ngIf="submission && assignmentTitle" [title]="assignmentTitle">
       Bài: <strong>{{ assignmentTitle }}</strong> · Lần {{ submission.attemptNumber || 1 }}
     </div>
 
     <div class="container" *ngIf="!loading">
+      <!-- Màn hình rộng: ảnh bên trái, nhận xét + khối điểm bên phải dính cố định khi lướt ảnh -->
+      <div class="grade-layout">
+      <div class="col-left">
       <div class="nav-bar">
         <button
           class="nav-btn"
@@ -730,6 +766,8 @@ import { firstValueFrom } from 'rxjs';
         }
       </div>
 
+      </div>
+      <div class="col-right">
       <div
         class="image-card"
         style="padding:0.75rem 1rem;"
@@ -921,6 +959,8 @@ import { firstValueFrom } from 'rxjs';
           </div>
         </div>
       </div>
+      </div>
+      </div>
     </div>
 
     <div class="loading-state" *ngIf="loading">Đang tải dữ liệu...</div>
@@ -991,6 +1031,19 @@ import { firstValueFrom } from 'rxjs';
   `,
 })
 export class GradingComponent implements OnInit, OnDestroy {
+  /** Chiều cao dòng tên bài (dính ở mép trên), để cột nhận xét bên phải dính ngay bên dưới nó. */
+  @HostBinding('style.--bar-h') barHeight = '0px';
+  private barObserver?: ResizeObserver;
+  @ViewChild('asgBar') set asgBar(el: ElementRef<HTMLElement> | undefined) {
+    this.barObserver?.disconnect();
+    if (!el || typeof ResizeObserver === 'undefined') {
+      this.barHeight = '0px';
+      return;
+    }
+    this.barObserver = new ResizeObserver(() => (this.barHeight = el.nativeElement.offsetHeight + 'px'));
+    this.barObserver.observe(el.nativeElement);
+  }
+
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private firestoreService = inject(FirestoreService);
@@ -1529,6 +1582,7 @@ studentName = '';
   };
 
   ngOnDestroy(): void {
+    this.barObserver?.disconnect();
     window.removeEventListener('keydown', this.drawKeyCapture, true);
   }
 
