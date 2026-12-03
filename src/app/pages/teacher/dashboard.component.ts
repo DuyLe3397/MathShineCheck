@@ -368,6 +368,12 @@ interface PendingAssignmentItem {
         }
       }
 
+      /* Bài vừa bấm gần nhất: viền xanh dương, nền xanh nhạt */
+      .pending-item.pending-item-last {
+        border: 2px solid #2563eb;
+        background: #eff6ff;
+      }
+
       .pending-item-info {
         flex: 1;
         min-width: 0;
@@ -590,6 +596,7 @@ interface PendingAssignmentItem {
                   @for (item of pendingAssignments; track item.id) {
                     <div
                       class="pending-item"
+                      [class.pending-item-last]="item.id === lastOpenedId"
                       (click)="openAssignmentDetail(item.id)"
                       role="button"
                       tabindex="0"
@@ -712,7 +719,20 @@ export class TeacherDashboardComponent implements OnInit {
     this.showPendingModal = false;
   }
 
+  /** Bài vừa bấm gần nhất trong popup chờ chấm: khoanh viền xanh, nhớ trong tab này (sessionStorage). */
+  lastOpenedId: string | null = (() => {
+    try {
+      return sessionStorage.getItem('mathshine.dashboardPendingLast');
+    } catch {
+      return null;
+    }
+  })();
+
   openAssignmentDetail(assignmentId: string): void {
+    this.lastOpenedId = assignmentId;
+    try {
+      sessionStorage.setItem('mathshine.dashboardPendingLast', assignmentId);
+    } catch {}
     window.open(`/teacher/assignments/${assignmentId}`, '_blank');
   }
 
