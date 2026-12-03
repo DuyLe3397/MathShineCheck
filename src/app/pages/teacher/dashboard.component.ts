@@ -1,4 +1,5 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, inject, NgZone, OnDestroy, OnInit } from '@angular/core';
+import { watchOpenAssignments } from '../../shared/open-assignment-tabs';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule, RouterLink } from '@angular/router';
 import { FirestoreService } from '../../services/firestore.service';
@@ -368,7 +369,7 @@ interface PendingAssignmentItem {
         }
       }
 
-      /* Bài vừa bấm gần nhất: viền xanh dương, nền xanh nhạt */
+      /* Bài đang có tab Chi tiết bài tập mở: viền xanh dương, nền xanh nhạt */
       .pending-item.pending-item-last {
         border: 2px solid #2563eb;
         background: #eff6ff;
@@ -596,7 +597,7 @@ interface PendingAssignmentItem {
                   @for (item of pendingAssignments; track item.id) {
                     <div
                       class="pending-item"
-                      [class.pending-item-last]="item.id === lastOpenedId"
+                      [class.pending-item-last]="openIds.has(item.id)"
                       (click)="openAssignmentDetail(item.id)"
                       role="button"
                       tabindex="0"
@@ -630,7 +631,8 @@ interface PendingAssignmentItem {
     </div>
   `,
 })
-export class TeacherDashboardComponent implements OnInit {
+export class TeacherDashboardComponent implements OnInit, OnDestroy {
+  private zone = inject(NgZone);
   private firestoreService = inject(FirestoreService);
   private authService = inject(AuthService);
   private router = inject(Router);
@@ -648,6 +650,7 @@ export class TeacherDashboardComponent implements OnInit {
   averageScore = 'N/A';
 
   ngOnInit(): void {
+    this.stopWatch = watchOpenAssignments((ids) => this.zone.run(() => (this.openIds = ids)));
     const profile = this.authService.currentProfile;
     if (profile) {
       this.userFullName = profile.fullName;
@@ -719,20 +722,15 @@ export class TeacherDashboardComponent implements OnInit {
     this.showPendingModal = false;
   }
 
-  /** Bài vừa bấm gần nhất trong popup chờ chấm: khoanh viền xanh, nhớ trong tab này (sessionStorage). */
-  lastOpenedId: string | null = (() => {
-    try {
-      return sessionStorage.getItem('mathshine.dashboardPendingLast');
-    } catch {
-      return null;
-    }
-  })();
+  /** Bài đang có tab Chi tiết bài tập mở (cùng trình duyệt): khoanh viền xanh trong popup chờ chấm. */
+  openIds = new Set<string>();
+  private stopWatch?: () => void;
+
+  ngOnDestroy(): void {
+    this.stopWatch?.();
+  }
 
   openAssignmentDetail(assignmentId: string): void {
-    this.lastOpenedId = assignmentId;
-    try {
-      sessionStorage.setItem('mathshine.dashboardPendingLast', assignmentId);
-    } catch {}
     window.open(`/teacher/assignments/${assignmentId}`, '_blank');
   }
 

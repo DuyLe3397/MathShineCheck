@@ -1,4 +1,5 @@
-import { Component, HostListener, inject, OnInit } from '@angular/core';
+import { Component, HostListener, inject, OnDestroy, OnInit } from '@angular/core';
+import { announceOpenAssignment } from '../../shared/open-assignment-tabs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
@@ -531,7 +532,14 @@ interface StudentSubmissionRow {
     </div>
   `,
 })
-export class AssignmentDetailComponent implements OnInit {
+export class AssignmentDetailComponent implements OnInit, OnDestroy {
+  /** Báo cho popup chờ chấm ở trang Tổng quan rằng tab này đang mở bài này (khoanh viền xanh). */
+  private stopAnnounce?: () => void;
+
+  ngOnDestroy(): void {
+    this.stopAnnounce?.();
+  }
+
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private firestoreService = inject(FirestoreService);
@@ -571,6 +579,7 @@ export class AssignmentDetailComponent implements OnInit {
     }
 
     this.assignmentId = this.route.snapshot.paramMap.get('id') || '';
+    if (this.assignmentId) this.stopAnnounce = announceOpenAssignment(this.assignmentId);
 
     if (!this.assignmentId) {
       this.loading = false;
