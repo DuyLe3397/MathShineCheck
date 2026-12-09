@@ -1,3 +1,4 @@
+import { StudentHomeComponent } from './pages/student/home.component';
 import { Routes } from '@angular/router';
 import { AuthGuard } from './guards/auth.guard';
 
@@ -95,7 +96,8 @@ export const routes: Routes = [
       { path: '', redirectTo: 'home', pathMatch: 'full' },
       {
         path: 'home',
-        loadComponent: () => import('./pages/student/home.component').then(m => m.StudentHomeComponent)
+        // Tải cùng lượt đầu (không tách file riêng): trang học sinh mở nhiều nhất trên điện thoại, bớt một lượt chờ mạng
+        component: StudentHomeComponent
       },
       {
         path: 'submit/:assignmentId',

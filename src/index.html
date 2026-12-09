@@ -7,7 +7,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#2563eb">
   <link rel="icon" type="image/jpeg" href="assets/mathshine-logo.jpg">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Kết nối sớm tới máy chủ dữ liệu, đăng nhập và font, song song với lúc tải code (mạng yếu bớt ~1 lượt chờ mỗi máy chủ) -->
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://firebaseinstallations.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- Font Inter tải không chặn: code của web chạy ngay, có font thì tự đổi (trước đây chờ tải xong font mới chạy) -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
   <style>
     body { font-family: 'Inter', 'Segoe UI', sans-serif; margin: 0; }
     .app-loading { display: flex; align-items: center; justify-content: center; height: 100vh; flex-direction: column; background: #f1f5f9; }
