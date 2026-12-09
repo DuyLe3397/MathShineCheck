@@ -944,7 +944,7 @@ import { firstValueFrom } from 'rxjs';
             <button
               class="btn-save btn-save-zalo"
               (click)="saveGrade(true)"
-              [disabled]="saving || scoreValue === null"
+              [disabled]="saving || scoreValue === null || zaloLinked() === false"
             >
               {{ saving ? 'Đang lưu...' : 'Lưu, Chấm điểm & Gửi Zalo cho HS' }}
             </button>
@@ -952,10 +952,13 @@ import { firstValueFrom } from 'rxjs';
             <button
               class="btn-save btn-review"
               (click)="sendReview()"
-              [disabled]="saving || reviewing() || !submission"
+              [disabled]="saving || reviewing() || !submission || zaloLinked() === false"
             >
               {{ reviewing() ? 'Đang gửi...' : 'Yêu cầu xem lại' }}
             </button>
+            @if (zaloLinked() === false) {
+              <div class="review-msg">Học sinh chưa bật thông báo Zalo</div>
+            }
             @if (reviewMsg()) {
               <div class="review-msg" [class.review-ok]="reviewOk()">{{ reviewMsg() }}</div>
             }
@@ -1137,6 +1140,7 @@ studentName = '';
     }
     this.submission = submission;
     rememberFocusSubmission(submission.assignmentId, submission.id);
+    this.checkZaloLinked(submission.studentId);
     this.totalPages = submission.imageIds.length;
     this.currentPage = 0;
 
@@ -1704,7 +1708,23 @@ studentName = '';
     if (!isDesktop() || k.isComposing) return;
     k.preventDefault();
     if (this.saving || this.scoreValue === null || this.scoreValue === undefined) return;
-    this.saveGrade(true);
+    // Học sinh chưa bật Zalo thì Enter = nút xanh (chỉ lưu điểm)
+    this.saveGrade(this.zaloLinked() !== false);
+  }
+
+  /**
+   * Học sinh đã Bật thông báo Zalo chưa: true / false; null khi chưa kiểm tra xong hoặc lỗi mạng
+   * (khi đó không khoá nút, server vẫn tự bỏ qua nếu em chưa bật).
+   */
+  zaloLinked = signal<boolean | null>(null);
+
+  private checkZaloLinked(studentId: string): void {
+    this.zaloLinked.set(null);
+    if (!studentId) return;
+    this.firestoreService
+      .getZaloChat(studentId)
+      .then((chat) => this.zaloLinked.set(!!chat))
+      .catch(() => this.zaloLinked.set(null));
   }
 
   // ==================== YÊU CẦU XEM LẠI (nút cam) ====================
