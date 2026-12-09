@@ -161,6 +161,15 @@ import { firstValueFrom } from 'rxjs';
         color: #334155;
       }
 
+      .image-loading {
+        height: 320px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #64748b;
+        font-size: 0.9rem;
+        background: #f8fafc;
+      }
       .image-card {
         background: #fff;
         border-radius: 12px;
@@ -761,7 +770,11 @@ import { firstValueFrom } from 'rxjs';
           </label>
         </div>
         @if (submission && submission.imageIds && submission.imageIds.length > 0) {
-          <img [src]="currentImageUrl" alt="Bài làm" />
+          @if (currentImageUrl) {
+            <img [src]="currentImageUrl" alt="Bài làm" />
+          } @else {
+            <div class="image-loading">Đang tải ảnh bài làm…</div>
+          }
         } @else {
           <div style="background: #fff; height: 300px; display: flex; align-items: center; justify-content: center;">
             <span style="color: #94a3b8; font-size: 0.9rem;">Không có ảnh bài làm</span>
@@ -1156,15 +1169,21 @@ studentName = '';
       .getGradeBySubmission(this.submissionId)
       .subscribe((grade) => this.applyGrade(grade));
 
+    // Ảnh bài làm nặng (~700 KB/ảnh) và Firestore chở mọi yêu cầu trên cùng một kết nối: tải ảnh cùng lúc thì dữ liệu
+    // nhỏ (tên, nhận xét) phải xếp hàng sau ảnh. Nên tải phần chữ trước, hiện trang, rồi mới tải ảnh.
+    // Mạng 3G yếu trước đây phải chờ ~17 giây mới thấy cả trang.
+    this.currentImageUrl = '';
     const [student, assignment] = await Promise.all([
       this.firestoreService.getStudent(submission.studentId),
       this.firestoreService.getAssignment(submission.assignmentId),
-      this.loadImage(this.currentPage),
+      firstValueFrom(this.firestoreService.getCommentsBySubmission(this.submissionId))
+        .then((comments) => this.applyComments(comments))
+        .catch(() => this.loadComments()),
     ]);
     this.studentName = student?.fullName || '';
     this.assignmentTitle = assignment?.title || '';
-    this.loadComments();
     this.loading = false;
+    this.loadImage(this.currentPage).catch(() => {});
 
     if (commentParam) {
       setTimeout(() => {
@@ -1663,6 +1682,7 @@ studentName = '';
     if (this.currentPage < this.totalPages - 1) {
       this.newCommentText = '';
       this.currentPage++;
+      this.currentImageUrl = '';
       await this.loadImage(this.currentPage);
       this.loadComments();
     }
@@ -1672,6 +1692,7 @@ studentName = '';
     if (this.currentPage > 0) {
       this.newCommentText = '';
       this.currentPage--;
+      this.currentImageUrl = '';
       await this.loadImage(this.currentPage);
       this.loadComments();
     }
