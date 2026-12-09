@@ -1,5 +1,6 @@
 import { Component, inject, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { watchOpenAssignments } from '../../shared/open-assignment-tabs';
+import { loadSnapshot, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule, RouterLink } from '@angular/router';
 import { FirestoreService } from '../../services/firestore.service';
@@ -339,6 +340,32 @@ interface PendingAssignmentItem {
         max-height: 60vh;
       }
 
+      .net-banner {
+        background: #eff6ff;
+        color: #1d4ed8;
+        border-radius: 10px;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+        font-size: 0.88rem;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .net-banner.net-error {
+        background: #fef2f2;
+        color: #b91c1c;
+      }
+      .net-banner button {
+        border: none;
+        background: #2563eb;
+        color: #fff;
+        border-radius: 8px;
+        padding: 4px 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
       .pending-list {
         display: flex;
         flex-direction: column;
@@ -522,6 +549,12 @@ interface PendingAssignmentItem {
         </div>
 
         <div class="content">
+          <!-- Mạng yếu: báo và cho thử lại; đang hiện số liệu lần trước thì ghi "Đang cập nhật…" -->
+          <div class="net-banner net-error" *ngIf="loadError">
+            Mạng yếu, chưa tải được số liệu mới.
+            <button (click)="reloadStats()">Thử lại</button>
+          </div>
+          <div class="net-banner" *ngIf="!loadError && refreshing">Đang cập nhật…</div>
           <div class="stats-grid">
             <div class="stat-card">
               <div class="stat-icon">HS</div>
@@ -665,17 +698,49 @@ export class TeacherDashboardComponent implements OnInit, OnDestroy {
       }
     }
 
-    this.loadStats().catch(() => {});
+    this.reloadStats();
+  }
+
+  /** Đang tải số liệu mới (trong lúc vẫn hiện số liệu lần trước). */
+  refreshing = false;
+  /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
+  loadError = false;
+
+  /** Hiện ngay số liệu lần trước (lưu trên máy), rồi tải mới; quá thời gian chờ hoặc lỗi thì báo "Mạng yếu" (ADR 0011). */
+  async reloadStats(): Promise<void> {
+    const snap = loadSnapshot<{ totalStudents: number; pendingSubmissions: number; gradedToday: number; averageScore: string }>(
+      'dashboard:stats',
+    );
+    if (snap && !this.refreshing && this.totalStudents === 0) Object.assign(this, snap);
+    this.loadError = false;
+    this.refreshing = true;
+    try {
+      await withTimeout(this.loadStats());
+      saveSnapshot('dashboard:stats', {
+        totalStudents: this.totalStudents,
+        pendingSubmissions: this.pendingSubmissions,
+        gradedToday: this.gradedToday,
+        averageScore: this.averageScore,
+      });
+    } catch {
+      this.loadError = true;
+    } finally {
+      this.refreshing = false;
+    }
   }
 
   async openPendingModal(): Promise<void> {
     if (this.pendingSubmissions === 0) return;
     this.showPendingModal = true;
-    this.pendingLoading = true;
+    // Hiện ngay danh sách lần trước, rồi tải mới
+    const snap = loadSnapshot<PendingAssignmentItem[]>('dashboard:pending');
+    if (snap) this.pendingAssignments = snap;
+    this.pendingLoading = !snap;
     try {
-      await this.loadPendingAssignments();
+      await withTimeout(this.loadPendingAssignments());
+      saveSnapshot('dashboard:pending', this.pendingAssignments);
     } catch {
-      this.pendingAssignments = [];
+      if (!snap) this.pendingAssignments = [];
     } finally {
       this.pendingLoading = false;
     }

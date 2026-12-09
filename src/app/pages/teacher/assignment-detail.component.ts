@@ -11,6 +11,7 @@ import { RefreshButtonComponent } from '../../shared/components/refresh-button.c
 import { MathTextComponent } from '../../shared/math/math-text.component';
 import { Assignment, Student, Submission, Grade } from '../../models';
 import { firstValueFrom, forkJoin } from 'rxjs';
+import { loadSnapshot, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import {
   recallFocusSubmission,
   rememberFocusAssignment,
@@ -317,6 +318,32 @@ interface StudentSubmissionRow {
         font-size: 0.95rem;
       }
 
+      .net-banner {
+        background: #eff6ff;
+        color: #1d4ed8;
+        border-radius: 10px;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+        font-size: 0.88rem;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .net-banner.net-error {
+        background: #fef2f2;
+        color: #b91c1c;
+      }
+      .net-banner button {
+        border: none;
+        background: #2563eb;
+        color: #fff;
+        border-radius: 8px;
+        padding: 4px 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
       .loading-state {
         text-align: center;
         padding: 40px;
@@ -401,6 +428,12 @@ interface StudentSubmissionRow {
         </div>
 
         <div class="content" *ngIf="!loading">
+          <!-- Mạng yếu: báo và cho thử lại; đang hiện danh sách lần trước thì ghi "Đang cập nhật…" -->
+          <div class="net-banner net-error" *ngIf="loadError">
+            Mạng yếu, chưa tải được{{ rows.length ? ' dữ liệu mới' : '' }}.
+            <button (click)="loadAssignmentDetail()">Thử lại</button>
+          </div>
+          <div class="net-banner" *ngIf="!loadError && refreshing">Đang cập nhật…</div>
           <div class="card" *ngIf="assignment">
             <div class="assignment-meta">
               <span
@@ -589,16 +622,41 @@ export class AssignmentDetailComponent implements OnInit, OnDestroy {
     this.loadAssignmentDetail();
   }
 
+  /** Đang tải dữ liệu mới từ máy chủ (trong lúc vẫn hiện danh sách lần trước). */
+  refreshing = false;
+  /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
+  loadError = false;
+
+  /**
+   * Hiện ngay danh sách lần trước (lưu trên máy), rồi tải mới từ máy chủ; quá thời gian chờ hoặc lỗi thì báo
+   * "Mạng yếu" + Thử lại (ADR 0011).
+   */
   async loadAssignmentDetail(): Promise<void> {
-    this.loading = true;
+    const snap = this.rows.length
+      ? null
+      : loadSnapshot<{ assignment: any; students: Student[]; submissions: Submission[]; grades: (Grade | null)[] }>(
+          `asg-detail:${this.assignmentId}`,
+        );
+    const hadData = !!this.rows.length || !!snap;
+    if (snap?.assignment) {
+      this.assignment = snap.assignment;
+      this.buildRows(snap.students, snap.submissions, snap.grades);
+      this.loading = false;
+      this.scrollToFocus();
+    } else if (!this.rows.length) {
+      this.loading = true;
+    }
+    this.loadError = false;
+    this.refreshing = true;
     try {
-      await this.refresh();
+      await withTimeout(this.refresh());
     } catch {
-      // giữ trang trống như trước khi có dữ liệu
+      this.loadError = true;
     } finally {
       this.loading = false;
+      this.refreshing = false;
     }
-    this.scrollToFocus();
+    if (!hadData) this.scrollToFocus();
   }
 
   /** Lần nộp đang chọn (viền xanh): lần nộp vừa thoát ra từ trang chấm, hoặc chọn bằng ↑ ↓ / bấm chuột. */
@@ -679,6 +737,7 @@ export class AssignmentDetailComponent implements OnInit, OnDestroy {
       ]),
     );
     this.buildRows(students, submissions, grades);
+    saveSnapshot(`asg-detail:${this.assignmentId}`, { assignment, students, submissions, grades });
   };
 
   private buildRows(

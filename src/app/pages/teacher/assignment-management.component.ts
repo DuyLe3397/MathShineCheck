@@ -5,6 +5,7 @@ import {
   rememberFocusAssignment,
   rememberFocusGroup,
 } from '../../shared/focus-submission';
+import { loadSnapshot, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
@@ -342,6 +343,32 @@ import { MathPlainPipe } from '../../shared/math/math-plain.pipe';
         justify-content: flex-end;
       }
 
+      .net-banner {
+        background: #eff6ff;
+        color: #1d4ed8;
+        border-radius: 10px;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+        font-size: 0.88rem;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .net-banner.net-error {
+        background: #fef2f2;
+        color: #b91c1c;
+      }
+      .net-banner button {
+        border: none;
+        background: #2563eb;
+        color: #fff;
+        border-radius: 8px;
+        padding: 4px 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
       .loading-state {
         text-align: center;
         padding: 24px;
@@ -527,6 +554,11 @@ import { MathPlainPipe } from '../../shared/math/math-plain.pipe';
             </h3>
 
             <div *ngIf="loading" class="loading-state">Đang tải...</div>
+            <div class="net-banner net-error" *ngIf="loadError">
+              Mạng yếu, chưa tải được{{ assignments.length ? ' dữ liệu mới' : '' }}.
+              <button (click)="loadAssignments()">Thử lại</button>
+            </div>
+            <div class="net-banner" *ngIf="!loadError && refreshing && !loading">Đang cập nhật…</div>
 
             <table class="table" *ngIf="!loading && assignments.length > 0">
               <thead>
@@ -679,12 +711,27 @@ export class AssignmentManagementComponent implements OnInit {
 
   /** Tải lớp, nhóm rồi tự chọn lại Nhóm của bài vừa xem (hoặc nhóm chọn lần trước) và khoanh bài đó. */
   private async restoreSelection(): Promise<void> {
-    const [classes, groups] = await Promise.all([
-      firstValueFrom(this.firestoreService.getClasses()),
-      firstValueFrom(this.firestoreService.getAllGroups()),
-    ]);
+    // Hiện ngay lớp/nhóm lần trước (lưu trên máy), rồi tải mới từ máy chủ (ADR 0011)
+    const meta = loadSnapshot<{ classes: SchoolClass[]; groups: Group[] }>('asg-mgmt:meta');
+    if (meta?.classes) this.selectGroupFrom(meta.classes, meta.groups);
+    try {
+      const [classes, groups] = await withTimeout(
+        Promise.all([
+          firstValueFrom(this.firestoreService.getClasses()),
+          firstValueFrom(this.firestoreService.getAllGroups()),
+        ]),
+      );
+      saveSnapshot('asg-mgmt:meta', { classes, groups });
+      this.selectGroupFrom(classes, groups);
+    } catch {
+      if (!meta) this.loadError = true;
+    }
+  }
+
+  private selectGroupFrom(classes: SchoolClass[], groups: Group[]): void {
     this.classes = classes;
     this.allGroups = groups;
+    if (this.selectedClassId) this.filteredGroups = groups.filter((g) => g.classId === this.selectedClassId);
     const group = groups.find((g) => g.id === recallFocusGroup());
     if (!group || this.selectedGroupId) return;
     this.selectedClassId = group.classId;
@@ -827,22 +874,47 @@ export class AssignmentManagementComponent implements OnInit {
     );
   };
 
-  /** focus: tải xong thì cuộn bài đang khoanh ra giữa (khi quay về trang này). */
-  loadAssignments(focus = false): void {
-    this.loading = true;
-    this.firestoreService
-      .getAssignmentsByGroup(this.selectedGroupId)
-      .subscribe({
-        next: (data) => {
-          this.assignments = data;
-          this.loading = false;
-          if (!data.some((a) => a.id === this.selectedAssignmentId)) this.selectedAssignmentId = null;
-          if (focus) this.scrollToSelected('center');
-        },
-        error: () => {
-          this.loading = false;
-        },
-      });
+  /** Đang tải dữ liệu mới từ máy chủ (trong lúc vẫn hiện danh sách lần trước). */
+  refreshing = false;
+  /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
+  loadError = false;
+  private loadSeq = 0;
+
+  /**
+   * Hiện ngay danh sách bài lần trước của nhóm (lưu trên máy), rồi tải mới; quá thời gian chờ hoặc lỗi thì báo
+   * "Mạng yếu" + Thử lại. focus: cuộn bài đang khoanh ra giữa (khi quay về trang này).
+   */
+  async loadAssignments(focus = false): Promise<void> {
+    const groupId = this.selectedGroupId;
+    if (!groupId) return;
+    const seq = ++this.loadSeq;
+    const key = `asg-mgmt:list:${groupId}`;
+    const snap = loadSnapshot<Assignment[]>(key);
+    if (snap) {
+      this.assignments = snap;
+      this.loading = false;
+      if (focus) this.scrollToSelected('center');
+    } else {
+      this.assignments = [];
+      this.loading = true;
+    }
+    this.loadError = false;
+    this.refreshing = true;
+    try {
+      const data = await withTimeout(firstValueFrom(this.firestoreService.getAssignmentsByGroup(groupId)));
+      if (seq !== this.loadSeq) return;
+      this.assignments = data;
+      saveSnapshot(key, data);
+      if (!data.some((a) => a.id === this.selectedAssignmentId)) this.selectedAssignmentId = null;
+      if (focus && !snap) this.scrollToSelected('center');
+    } catch {
+      if (seq === this.loadSeq) this.loadError = true;
+    } finally {
+      if (seq === this.loadSeq) {
+        this.loading = false;
+        this.refreshing = false;
+      }
+    }
   }
 
   createNewAssignment(): void {
