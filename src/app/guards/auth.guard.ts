@@ -43,7 +43,10 @@ export class AuthGuard implements CanActivate {
         const p = this.authService.currentProfile;
         if (!p) {
           if (requiredRole === 'teacher') rememberTeacherReturnUrl(state.url);
-          this.router.navigate(['/role-select']);
+          // Đã đăng nhập Firebase mà chưa tải được hồ sơ (mạng yếu): về trang đăng nhập giáo viên có nút Thử lại,
+          // không đẩy về role-select.
+          if (this.authService.currentUser) this.router.navigate(['/auth/teacher/login']);
+          else this.router.navigate(['/role-select']);
           return false;
         }
         return this.checkRoleValue(p, requiredRole);

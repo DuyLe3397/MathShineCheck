@@ -10,6 +10,23 @@ import { map } from 'rxjs/operators';
 import { UserProfile } from '../models';
 
 const STUDENT_SESSION_KEY = 'mathshine_student';
+/** Hồ sơ giáo viên lưu trên máy: mở web là vào thẳng, không chờ mạng (vẫn tải lại ngầm). */
+const TEACHER_PROFILE_KEY = 'mathshine_teacher_profile';
+/** Chờ giữa các lần thử tải hồ sơ giáo viên khi mạng yếu (tổng khoảng 45 giây). */
+const TEACHER_RETRY_DELAYS = [0, 1000, 2000, 3000, 5000, 8000, 10000, 15000];
+
+/** Trạng thái tải hồ sơ giáo viên: '' bình thường, 'slow' mạng yếu đang thử lại, 'failed' thử hết lượt. */
+export type TeacherProfileStatus = '' | 'slow' | 'failed';
+
+function readCachedTeacher(): UserProfile | null {
+  try {
+    const raw = localStorage.getItem(TEACHER_PROFILE_KEY);
+    const p = raw ? JSON.parse(raw) : null;
+    return p?.uid && p.role === 'teacher' ? p : null;
+  } catch {
+    return null;
+  }
+}
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -24,6 +41,10 @@ export class AuthService {
 
   private profileDoneSubject = new BehaviorSubject<boolean>(false);
   profileDone$ = this.profileDoneSubject.asObservable();
+
+  private teacherStatusSubject = new BehaviorSubject<TeacherProfileStatus>('');
+  teacherStatus$ = this.teacherStatusSubject.asObservable();
+  private loadingTeacher?: { uid: string; promise: Promise<boolean> };
 
   constructor() {
     const saved = localStorage.getItem(STUDENT_SESSION_KEY);
@@ -41,12 +62,35 @@ export class AuthService {
       } catch {}
     }
 
+    // Giáo viên đã đăng nhập trên máy này: dùng ngay hồ sơ đã lưu, tải lại ngầm khi Firebase xác nhận
+    const cachedTeacher = readCachedTeacher();
+    if (cachedTeacher && !saved) {
+      this.userProfileSubject.next(cachedTeacher);
+      this.profileDoneSubject.next(true);
+    }
+
     onAuthStateChanged(this.auth, (user) => {
       this.currentUserSubject.next(user);
       if (user) {
-        this.profileDoneSubject.next(false);
-        this.tryLoadTeacherProfile(user.uid, 0);
-      } else if (!localStorage.getItem(STUDENT_SESSION_KEY)) {
+        const cached = readCachedTeacher();
+        if (cached?.uid === user.uid) {
+          this.userProfileSubject.next(cached);
+          this.profileDoneSubject.next(true);
+        } else {
+          this.profileDoneSubject.next(false);
+        }
+        this.loadTeacherProfile(user.uid).then((ok) => {
+          // Thử hết lượt mà chưa có hồ sơ: báo xong để guard đưa về trang đăng nhập giáo viên (có nút Thử lại)
+          if (!ok && !this.currentProfile) this.profileDoneSubject.next(true);
+        });
+      } else {
+        // Đã đăng xuất (hoặc phiên hết hạn): bỏ hồ sơ giáo viên đã lưu
+        if (readCachedTeacher()) {
+          localStorage.removeItem(TEACHER_PROFILE_KEY);
+          if (this.currentProfile?.role === 'teacher') this.userProfileSubject.next(null);
+        }
+      }
+      if (!user && !localStorage.getItem(STUDENT_SESSION_KEY)) {
         setTimeout(() => {
           if (!this.currentUser) {
             this.userProfileSubject.next(null);
@@ -59,50 +103,66 @@ export class AuthService {
     // Safety net: never leave the app stuck on "loading" if profile lookup
     // hangs (e.g. slow mobile network). After 5s with no profile, resolve
     // as "not logged in" so guards redirect to role-select instead of hanging.
+    // Không áp dụng khi đã có tài khoản giáo viên đăng nhập: khi đó chờ tải hồ sơ (có thử lại), không đẩy về role-select.
     setTimeout(() => {
-      if (!this.currentProfile) {
+      if (!this.currentProfile && !this.currentUser) {
         this.profileDoneSubject.next(true);
       }
     }, 5000);
   }
 
-  private async tryLoadTeacherProfile(uid: string, attempt: number): Promise<void> {
-    const maxAttempts = 3;
-    try {
-      const teacherDoc = await getDoc(doc(this.firestore, 'teachers', uid));
-      if (teacherDoc.exists()) {
-        const data = teacherDoc.data() as any;
-        this.userProfileSubject.next({
-          uid, fullName: data['fullName'], role: 'teacher', subject: data['subject'],
-        });
-        this.profileDoneSubject.next(true);
-        return;
+  /**
+   * Tải hồ sơ giáo viên, thử lại lâu khi mạng yếu (teacherStatus$ = 'slow'); xong thì lưu trên máy.
+   * Trả về true nếu đã có hồ sơ. Gọi nhiều lần cùng lúc thì dùng chung một lượt tải.
+   */
+  loadTeacherProfile(uid: string): Promise<boolean> {
+    if (this.loadingTeacher?.uid === uid) return this.loadingTeacher.promise;
+    const promise = (async () => {
+      for (let i = 0; i < TEACHER_RETRY_DELAYS.length; i++) {
+        if (TEACHER_RETRY_DELAYS[i]) await new Promise((r) => setTimeout(r, TEACHER_RETRY_DELAYS[i]));
+        if (this.currentUser?.uid !== uid) return false;
+        if (i > 0) this.teacherStatusSubject.next('slow');
+        try {
+          await this.fetchTeacherProfile(uid);
+          this.teacherStatusSubject.next('');
+          return true;
+        } catch {}
       }
+      this.teacherStatusSubject.next('failed');
+      return !!this.currentProfile;
+    })().finally(() => {
+      if (this.loadingTeacher?.promise === promise) this.loadingTeacher = undefined;
+    });
+    this.loadingTeacher = { uid, promise };
+    return promise;
+  }
+
+  private async fetchTeacherProfile(uid: string): Promise<void> {
+    const teacherDoc = await getDoc(doc(this.firestore, 'teachers', uid));
+    let profile: UserProfile;
+    if (teacherDoc.exists()) {
+      const data = teacherDoc.data() as any;
+      profile = { uid, fullName: data['fullName'], role: 'teacher', subject: data['subject'] };
+    } else {
       // Teacher authenticated but no Firestore doc — create one
-      const user = this.currentUser;
-      const emailName = user?.email?.split('@')[0] || uid;
-      const defaultProfile = {
-        uid, fullName: emailName, role: 'teacher', subject: '',
-        createdAt: new Date().toISOString(),
-      };
-      await setDoc(doc(this.firestore, 'teachers', uid), defaultProfile);
-      this.userProfileSubject.next({ uid, fullName: emailName, role: 'teacher', subject: '' });
-      this.profileDoneSubject.next(true);
-    } catch {
-      if (attempt < maxAttempts) {
-        setTimeout(() => this.tryLoadTeacherProfile(uid, attempt + 1), 500);
-      } else {
-        this.userProfileSubject.next(null);
-        this.profileDoneSubject.next(true);
-      }
+      const emailName = this.currentUser?.email?.split('@')[0] || uid;
+      await setDoc(doc(this.firestore, 'teachers', uid), {
+        uid, fullName: emailName, role: 'teacher', subject: '', createdAt: new Date().toISOString(),
+      });
+      profile = { uid, fullName: emailName, role: 'teacher', subject: '' };
     }
+    try {
+      localStorage.setItem(TEACHER_PROFILE_KEY, JSON.stringify(profile));
+    } catch {}
+    this.userProfileSubject.next(profile);
+    this.profileDoneSubject.next(true);
   }
 
   async refreshProfile(): Promise<void> {
     const user = this.currentUser;
     if (user) {
-      this.profileDoneSubject.next(false);
-      this.tryLoadTeacherProfile(user.uid, 0);
+      this.loadingTeacher = undefined;
+      await this.loadTeacherProfile(user.uid);
     }
   }
 
@@ -131,9 +191,14 @@ export class AuthService {
     await setPersistence(this.auth, local ? browserLocalPersistence : browserSessionPersistence);
   }
 
-  async loginAsTeacher(email: string, password: string): Promise<User> {
+  /**
+   * Đăng nhập rồi CHỜ tải xong hồ sơ giáo viên (thử lại lâu khi mạng yếu) mới trả về, để không chuyển trang
+   * khi hồ sơ chưa có (trước đây bị guard đẩy về role-select). Trả về false nếu mạng yếu, thử hết lượt.
+   */
+  async loginAsTeacher(email: string, password: string): Promise<boolean> {
     const result = await signInWithEmailAndPassword(this.auth, email, password);
-    return result.user;
+    this.currentUserSubject.next(result.user);
+    return this.loadTeacherProfile(result.user.uid);
   }
 
   async registerTeacher(email: string, password: string, fullName: string, subject: string): Promise<void> {
@@ -146,6 +211,7 @@ export class AuthService {
 
   async logout(): Promise<void> {
     localStorage.removeItem(STUDENT_SESSION_KEY);
+    localStorage.removeItem(TEACHER_PROFILE_KEY);
     const profile = this.currentProfile;
     if (profile?.role === 'teacher' || this.currentUser) {
       await signOut(this.auth);

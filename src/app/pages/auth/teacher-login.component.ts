@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
@@ -122,6 +122,17 @@ import { takeTeacherReturnUrl } from '../../guards/auth.guard';
       margin-bottom: 1rem;
       text-align: center;
     }
+      .slow-message {
+        color: #b45309;
+        background: #fffbeb;
+        border-radius: 8px;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+        font-size: 0.9rem;
+      }
+      .retry-btn {
+        margin-bottom: 12px;
+      }
   `],
   template: `
     <div class="teacher-auth">
@@ -134,6 +145,15 @@ import { takeTeacherReturnUrl } from '../../guards/auth.guard';
         <p class="auth-subtitle">Đăng nhập vào hệ thống</p>
 
         <div class="error-message" *ngIf="errorMessage">{{ errorMessage }}</div>
+        <div class="slow-message" *ngIf="loading && slow">Mạng yếu, đang thử lại…</div>
+        <button
+          class="submit-btn retry-btn"
+          type="button"
+          *ngIf="needRetry && !loading"
+          (click)="retryProfile()"
+        >
+          Thử lại
+        </button>
 
         <form #authForm="ngForm" (ngSubmit)="onSubmit()">
           <div class="form-group">
@@ -178,12 +198,50 @@ import { takeTeacherReturnUrl } from '../../guards/auth.guard';
     </div>
   `
 })
-export class TeacherLoginComponent {
+export class TeacherLoginComponent implements OnInit, OnDestroy {
   private authService = inject(AuthService);
   private router = inject(Router);
 
   loading = false;
   errorMessage = '';
+  /** Mạng yếu đang thử lại tải hồ sơ. */
+  slow = false;
+  /** Đã đăng nhập nhưng chưa tải được hồ sơ: hiện nút Thử lại. */
+  needRetry = false;
+  private statusSub = this.authService.teacherStatus$.subscribe((s) => (this.slow = s === 'slow'));
+
+  ngOnInit(): void {
+    // Bị guard đưa về đây vì đã đăng nhập nhưng chưa tải được hồ sơ (mạng yếu)
+    if (this.authService.currentUser && !this.authService.currentProfile) {
+      this.errorMessage = 'Mạng yếu, chưa tải được hồ sơ giáo viên. Bấm Thử lại.';
+      this.needRetry = true;
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.statusSub.unsubscribe();
+  }
+
+  async retryProfile(): Promise<void> {
+    this.errorMessage = '';
+    this.loading = true;
+    try {
+      await this.authService.refreshProfile();
+      this.afterProfile(!!this.authService.currentProfile);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private afterProfile(ok: boolean): void {
+    if (ok) {
+      this.needRetry = false;
+      this.router.navigateByUrl(takeTeacherReturnUrl() ?? '/teacher/dashboard');
+    } else {
+      this.errorMessage = 'Mạng yếu, chưa tải được hồ sơ giáo viên. Bấm Thử lại.';
+      this.needRetry = true;
+    }
+  }
 
   email = '';
   password = '';
@@ -193,8 +251,7 @@ export class TeacherLoginComponent {
     this.loading = true;
 
     try {
-      await this.authService.loginAsTeacher(this.email, this.password);
-      this.router.navigateByUrl(takeTeacherReturnUrl() ?? '/teacher/dashboard');
+      this.afterProfile(await this.authService.loginAsTeacher(this.email, this.password));
     } catch (error: any) {
       this.errorMessage = this.getErrorMessage(error);
     } finally {
