@@ -1,4 +1,6 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { loadSnapshot, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
@@ -42,6 +44,31 @@ import { FormulaPreviewComponent } from '../../shared/math/formula-preview.compo
         --send-btn-width: 64px;
       }
 
+      .net-banner {
+        background: #eff6ff;
+        color: #1d4ed8;
+        border-radius: 10px;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+        font-size: 0.88rem;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .net-banner.net-error {
+        background: #fef2f2;
+        color: #b91c1c;
+      }
+      .net-banner button {
+        border: none;
+        background: #2563eb;
+        color: #fff;
+        border-radius: 8px;
+        padding: 4px 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
       .page-header {
         background: #2563eb;
         color: #fff;
@@ -541,6 +568,15 @@ import { FormulaPreviewComponent } from '../../shared/math/formula-preview.compo
     }
 
     <div class="container">
+      <!-- Mạng yếu: báo và cho thử lại; đang hiện dữ liệu lần trước thì ghi "Đang cập nhật…" -->
+      @if (loadError()) {
+        <div class="net-banner net-error">
+          Mạng yếu, chưa tải được{{ submission() ? ' đầy đủ' : '' }}.
+          <button (click)="retryLoad()">Thử lại</button>
+        </div>
+      } @else if (refreshing() && !loading()) {
+        <div class="net-banner">Đang cập nhật…</div>
+      }
       @if (loading()) {
         <div class="loading">Đang tải...</div>
       }
@@ -783,7 +819,7 @@ import { FormulaPreviewComponent } from '../../shared/math/formula-preview.compo
     }
   `,
 })
-export class ResultsComponent implements OnInit {
+export class ResultsComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private authService = inject(AuthService);
@@ -824,14 +860,58 @@ export class ResultsComponent implements OnInit {
   assignmentId = '';
   profile = this.authService.currentProfile;
 
+  /** Đang tải dữ liệu mới từ máy chủ (trong lúc vẫn hiện dữ liệu lần trước). */
+  refreshing = signal(false);
+  /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
+  loadError = signal(false);
+  private loadSeq = 0;
+  private readonly onOnline = () => {
+    if (this.loadError()) this.loadData();
+  };
+
   ngOnInit(): void {
     const submissionId = this.route.snapshot.paramMap.get('submissionId');
     if (!submissionId) {
       this.router.navigate(['/student/home']);
       return;
     }
+    window.addEventListener('online', this.onOnline);
+    this.loadData();
+    this.firestoreService
+      .updateSubmission(submissionId, { lastCommentSeenAt: new Date().toISOString() })
+      .catch(() => {});
+  }
 
-    this.firestoreService.getSubmission(submissionId).then((sub) => {
+  ngOnDestroy(): void {
+    window.removeEventListener('online', this.onOnline);
+  }
+
+  /**
+   * Hiện ngay điểm và nhận xét lần trước (lưu trên máy), rồi tải: Lần nộp, sau đó song song tên bài, điểm, nhận xét.
+   * Ảnh bài làm (nặng) tải riêng, không chặn điểm và nhận xét. Quá thời gian chờ hoặc lỗi thì báo "Mạng yếu" + Thử lại.
+   */
+  async loadData(): Promise<void> {
+    const submissionId = this.route.snapshot.paramMap.get('submissionId');
+    if (!submissionId) return;
+    const seq = ++this.loadSeq;
+    const cacheKey = `results:${submissionId}`;
+    type Snap = { submission: Submission; title: string; grade: Grade | null; comments: SubmissionComment[] };
+    if (!this.submission()) {
+      const snap = loadSnapshot<Snap>(cacheKey);
+      if (snap?.submission) {
+        this.submission.set(snap.submission);
+        this.assignmentId = snap.submission.assignmentId;
+        this.assignmentTitle.set(snap.title || '');
+        this.grade.set(snap.grade);
+        this.applyComments(snap.comments || []);
+        this.loading.set(false);
+      }
+    }
+    this.loadError.set(false);
+    this.refreshing.set(true);
+    try {
+      const sub = await withTimeout(this.firestoreService.getSubmission(submissionId));
+      if (seq !== this.loadSeq) return;
       if (!sub) {
         this.loading.set(false);
         this.imagesLoading.set(false);
@@ -839,52 +919,64 @@ export class ResultsComponent implements OnInit {
       }
       this.submission.set(sub);
       this.assignmentId = sub.assignmentId;
-      this.firestoreService
-        .getAssignment(sub.assignmentId)
-        .then((a) => this.assignmentTitle.set(a?.title || ''))
-        .catch(() => {});
-      this.loadGrade(sub);
-      this.loadSubmissionImages(sub);
-      this.firestoreService
-        .updateSubmission(submissionId, {
-          lastCommentSeenAt: new Date().toISOString(),
-        })
-        .catch(() => {});
-    });
-  }
-
-  private loadGrade(sub: Submission): void {
-    this.firestoreService.getGradeBySubmission(sub.id).subscribe((g) => {
-      this.grade.set(g);
-      this.loading.set(false);
-    });
+      if (!this.submittedImages().length) this.loadSubmissionImages(sub);
+      const [assignment, grade, comments] = await withTimeout(
+        Promise.all([
+          this.firestoreService.getAssignment(sub.assignmentId),
+          firstValueFrom(this.firestoreService.getGradeBySubmission(sub.id)),
+          firstValueFrom(this.firestoreService.getCommentsBySubmission(sub.id)),
+        ]),
+      );
+      if (seq !== this.loadSeq) return;
+      this.assignmentTitle.set(assignment?.title || '');
+      this.grade.set(grade);
+      this.applyComments(comments);
+      saveSnapshot(cacheKey, { submission: sub, title: assignment?.title || '', grade, comments } satisfies Snap);
+    } catch {
+      if (seq === this.loadSeq) this.loadError.set(true);
+    } finally {
+      if (seq === this.loadSeq) {
+        this.loading.set(false);
+        this.refreshing.set(false);
+      }
+    }
   }
 
   private async loadSubmissionImages(submission: Submission): Promise<void> {
     this.imagesLoading.set(true);
-    const urls = await this.imageService.getSubmissionImages(submission.imageIds || []);
-
-    this.submittedImages.set(urls);
-    this.imagesLoading.set(false);
-    this.loadComments();
+    try {
+      const urls = await withTimeout(this.imageService.getSubmissionImages(submission.imageIds || []), 45000);
+      this.submittedImages.set(urls);
+    } catch {
+      this.loadError.set(true);
+    } finally {
+      this.imagesLoading.set(false);
+    }
   }
 
+  private applyComments(comments: SubmissionComment[]): void {
+    const map: Record<number, SubmissionComment[]> = {};
+    for (const c of comments) {
+      const idx = c.imageIndex ?? 0;
+      if (!map[idx]) map[idx] = [];
+      map[idx].push(c);
+    }
+    this.commentsMap.set(map);
+    this.loadAvatarForComments(comments);
+  }
+
+  /** Thử lại: tải lại dữ liệu, và ảnh bài làm nếu lần trước chưa tải được. */
+  retryLoad(): void {
+    this.loadData();
+    const sub = this.submission();
+    if (sub && !this.submittedImages().length) this.loadSubmissionImages(sub);
+  }
+
+  /** Tải lại nhận xét (sau khi gửi / sửa / xoá). */
   private loadComments(): void {
     const sub = this.submission();
     if (!sub) return;
-
-    this.firestoreService
-      .getCommentsBySubmission(sub.id)
-      .subscribe((comments) => {
-        const map: Record<number, SubmissionComment[]> = {};
-        for (const c of comments) {
-          const idx = c.imageIndex ?? 0;
-          if (!map[idx]) map[idx] = [];
-          map[idx].push(c);
-        }
-        this.commentsMap.set(map);
-        this.loadAvatarForComments(comments);
-      });
+    this.firestoreService.getCommentsBySubmission(sub.id).subscribe((comments) => this.applyComments(comments));
   }
 
   updateNewComment(index: number, value: string): void {

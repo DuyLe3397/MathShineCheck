@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 import { FirestoreService } from '../../services/firestore.service';
+import { loadSnapshot, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import { StudentNotificationService } from '../../services/student-notification.service';
 import { StudentNavbarComponent } from './student-navbar.component';
 import { ZaloLinkCardComponent } from './zalo-link-card.component';
@@ -290,6 +291,31 @@ interface PendingRequest {
         font-size: 3rem;
         margin-bottom: 0.5rem;
       }
+      .net-banner {
+        background: #eff6ff;
+        color: #1d4ed8;
+        border-radius: 10px;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+        font-size: 0.88rem;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .net-banner.net-error {
+        background: #fef2f2;
+        color: #b91c1c;
+      }
+      .net-banner button {
+        border: none;
+        background: #2563eb;
+        color: #fff;
+        border-radius: 8px;
+        padding: 4px 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
       .loading {
         text-align: center;
         padding: 2rem;
@@ -308,6 +334,15 @@ interface PendingRequest {
 
       @if (loading()) {
         <div class="loading">Đang tải...</div>
+      }
+      <!-- Mạng yếu: báo và cho thử lại; đang hiện dữ liệu lần trước thì ghi "Đang cập nhật…" -->
+      @if (loadError()) {
+        <div class="net-banner net-error">
+          Mạng yếu, chưa tải được{{ assignments().length ? ' dữ liệu mới' : '' }}.
+          <button (click)="loadData()">Thử lại</button>
+        </div>
+      } @else if (refreshing() && !loading()) {
+        <div class="net-banner">Đang cập nhật…</div>
       }
 
       @for (req of pendingRequests(); track req.permissionId) {
@@ -335,7 +370,7 @@ interface PendingRequest {
       }
 
       @if (!loading()) {
-        @if (assignments().length === 0) {
+        @if (assignments().length === 0 && !loadError()) {
           <div class="empty-state">
             <div class="icon">∅</div>
             <p>Chưa có bài tập nào</p>
@@ -436,10 +471,19 @@ export class StudentHomeComponent implements OnInit, OnDestroy {
 
   hasMore = signal(true);
   loadingMore = signal(false);
+  /** Đang tải dữ liệu mới từ máy chủ (trong lúc vẫn hiện dữ liệu lần trước). */
+  refreshing = signal(false);
+  /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
+  loadError = signal(false);
 
   private readonly PAGE_SIZE = 8;
-  private cursor?: number;
-  private hiddenIds = new Set<string>();
+  /** Toàn bộ bài (đã bỏ Bài bị ẩn, đã ghép lần nộp/điểm); hiện dần PAGE_SIZE bài một đợt khi cuộn. */
+  private allItems: AssignmentWithAttempts[] = [];
+  private shown = 0;
+  private loadSeq = 0;
+  private readonly onOnline = () => {
+    if (this.loadError()) this.loadData();
+  };
   private observer?: IntersectionObserver;
 
   // Lướt tới cuối danh sách thì tải thêm một đợt bài tập
@@ -462,13 +506,19 @@ export class StudentHomeComponent implements OnInit, OnDestroy {
         lastHomeSeenAt: new Date().toISOString(),
       });
     }
+    window.addEventListener('online', this.onOnline);
     this.loadData();
   }
 
   ngOnDestroy(): void {
     this.observer?.disconnect();
+    window.removeEventListener('online', this.onOnline);
   }
 
+  /**
+   * Hiện ngay dữ liệu lần trước (lưu trên máy), rồi tải song song từ máy chủ: Bài bị ẩn, bài của nhóm, lần nộp
+   * của em, tên nhóm; sau đó điểm. Quá LOAD_TIMEOUT_MS hoặc lỗi thì báo "Mạng yếu" kèm Thử lại.
+   */
   async loadData(): Promise<void> {
     const groupId = this.profile?.groupId;
     const uid = this.profile?.uid;
@@ -476,65 +526,61 @@ export class StudentHomeComponent implements OnInit, OnDestroy {
       this.loading.set(false);
       return;
     }
-
-    this.firestoreService.getGroup(groupId).subscribe((group) => {
-      if (group) {
-        this.groupName.set(group.name);
+    const seq = ++this.loadSeq;
+    const cacheKey = `home:${uid}`;
+    if (!this.allItems.length) {
+      const snap = loadSnapshot<{ items: AssignmentWithAttempts[]; groupName: string }>(cacheKey);
+      if (snap?.items) {
+        this.allItems = snap.items;
+        this.groupName.set(snap.groupName || '');
+        this.showMore(true);
+        this.loading.set(false);
       }
-    });
+    }
     this.loadPendingRequests();
-
-    this.hiddenIds = new Set(
-      await firstValueFrom(this.firestoreService.getHiddenAssignmentIds(uid)),
-    );
-    await this.loadMore();
-    this.loading.set(false);
-  }
-
-  async loadMore(): Promise<void> {
-    const groupId = this.profile?.groupId;
-    const uid = this.profile?.uid;
-    if (!groupId || !uid || this.loadingMore() || !this.hasMore()) return;
-    this.loadingMore.set(true);
-
+    this.loadError.set(false);
+    this.refreshing.set(true);
     try {
-      // Bỏ Bài bị ẩn nên có thể phải lấy thêm trang để đủ một đợt
-      const visible: Assignment[] = [];
-      let hasMore = true;
-      while (visible.length < this.PAGE_SIZE && hasMore) {
-        const page = await this.firestoreService.getAssignmentsPage(
-          groupId,
-          this.PAGE_SIZE,
-          this.cursor,
-        );
-        this.cursor = page.cursor;
-        hasMore = page.hasMore;
-        visible.push(...page.items.filter((a) => !this.hiddenIds.has(a.id)));
-      }
-      this.hasMore.set(hasMore);
-      if (visible.length === 0) return;
-
-      const submissions =
-        await this.firestoreService.getSubmissionsByStudentForAssignments(
-          uid,
-          visible.map((a) => a.id),
-        );
+      const [hidden, list, submissions, group] = await withTimeout(
+        Promise.all([
+          firstValueFrom(this.firestoreService.getHiddenAssignmentIds(uid)),
+          firstValueFrom(this.firestoreService.getAssignmentsByGroup(groupId)),
+          firstValueFrom(this.firestoreService.getSubmissionsByStudent(uid)),
+          firstValueFrom(this.firestoreService.getGroup(groupId)),
+        ]),
+      );
       const grades = submissions.length
-        ? await firstValueFrom(
-            this.firestoreService.getGradesBySubmissionIds(submissions.map((s) => s.id)),
+        ? await withTimeout(
+            firstValueFrom(this.firestoreService.getGradesBySubmissionIds(submissions.map((s) => s.id))),
           )
         : [];
-
-      this.assignments.update((list) => [
-        ...list,
-        ...this.buildItems(visible, submissions, grades),
-      ]);
+      if (seq !== this.loadSeq) return;
+      const hiddenIds = new Set(hidden);
+      const visible = list.filter((a) => !hiddenIds.has(a.id));
+      this.allItems = this.buildItems(visible, submissions, grades);
+      if (group) this.groupName.set(group.name);
+      this.showMore(true);
+      saveSnapshot(cacheKey, { items: this.allItems, groupName: this.groupName() });
       this.loadUnreadCommentCounts(submissions);
     } catch {
-      this.hasMore.set(false);
+      if (seq === this.loadSeq) this.loadError.set(true);
     } finally {
-      this.loadingMore.set(false);
+      if (seq === this.loadSeq) {
+        this.loading.set(false);
+        this.refreshing.set(false);
+      }
     }
+  }
+
+  /** Hiện thêm một đợt bài (không cần mạng: dữ liệu đã tải đủ). reset: hiện lại từ đầu, giữ số bài đang hiện. */
+  private showMore(reset = false): void {
+    this.shown = reset ? Math.max(this.shown, this.PAGE_SIZE) : this.shown + this.PAGE_SIZE;
+    this.assignments.set(this.allItems.slice(0, this.shown));
+    this.hasMore.set(this.shown < this.allItems.length);
+  }
+
+  loadMore(): void {
+    if (this.hasMore()) this.showMore();
   }
 
   private buildItems(

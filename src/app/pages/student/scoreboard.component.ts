@@ -1,4 +1,6 @@
-import { Component, inject, OnInit, signal, HostListener } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, signal, HostListener } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { loadSnapshot, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
@@ -247,6 +249,31 @@ interface ScoreRow {
         color: #dc2626;
       }
 
+      .net-banner {
+        background: #eff6ff;
+        color: #1d4ed8;
+        border-radius: 10px;
+        padding: 8px 12px;
+        margin: 12px 16px 0;
+        font-size: 0.88rem;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .net-banner.net-error {
+        background: #fef2f2;
+        color: #b91c1c;
+      }
+      .net-banner button {
+        border: none;
+        background: #2563eb;
+        color: #fff;
+        border-radius: 8px;
+        padding: 4px 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
       .loading {
         text-align: center;
         padding: 2rem;
@@ -353,6 +380,15 @@ interface ScoreRow {
 
     @if (loading()) {
       <div class="loading">Đang tải...</div>
+    }
+    <!-- Mạng yếu: báo và cho thử lại; đang hiện dữ liệu lần trước thì ghi "Đang cập nhật…" -->
+    @if (loadError()) {
+      <div class="net-banner net-error">
+        Mạng yếu, chưa tải được{{ rows().length ? ' dữ liệu mới' : '' }}.
+        <button (click)="loadData()">Thử lại</button>
+      </div>
+    } @else if (refreshing() && !loading()) {
+      <div class="net-banner">Đang cập nhật…</div>
     }
 
     @if (!loading()) {
@@ -512,7 +548,20 @@ interface ScoreRow {
     <student-navbar />
   `,
 })
-export class ScoreboardComponent implements OnInit {
+export class ScoreboardComponent implements OnInit, OnDestroy {
+  /** Đang tải dữ liệu mới từ máy chủ (trong lúc vẫn hiện dữ liệu lần trước). */
+  refreshing = signal(false);
+  /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
+  loadError = signal(false);
+  private loadSeq = 0;
+  private readonly onOnline = () => {
+    if (this.loadError()) this.loadData();
+  };
+
+  ngOnDestroy(): void {
+    window.removeEventListener('online', this.onOnline);
+  }
+
   private authService = inject(AuthService);
   private firestoreService = inject(FirestoreService);
   private notificationService = inject(StudentNotificationService);
@@ -546,27 +595,7 @@ export class ScoreboardComponent implements OnInit {
         lastScoreboardSeenAt: new Date().toISOString(),
       });
     }
-    const groupId = this.profile?.groupId;
-    if (!groupId) {
-      this.loading.set(false);
-      return;
-    }
-
-    this.firestoreService.getStudentsByGroup(groupId).subscribe((students) => {
-      this.students.set(students);
-      this.buildRows();
-    });
-
-    this.firestoreService
-      .getVisibleAssignmentsForStudent(groupId, uid ?? '')
-      .subscribe((assignments) => {
-        this.assignments.set(assignments);
-        this.updatePageSize();
-        this.loadGrades(assignments);
-      });
-
-    this.loadMySubmissions();
-
+    window.addEventListener('online', this.onOnline);
     this.firestoreService
       .getPermissionsByRequester(this.currentUid)
       .subscribe((perms) => {
@@ -577,37 +606,63 @@ export class ScoreboardComponent implements OnInit {
         });
         this.sentRequestMap.set(map);
       });
+    this.loadData();
   }
 
-  private loadGrades(assignments: Assignment[]): void {
-    if (assignments.length === 0) {
-      this.grades.set([]);
-      this.buildRows();
+  /**
+   * Hiện ngay bảng điểm lần trước (lưu trên máy), rồi tải song song: học sinh trong nhóm, bài em được thấy, lần nộp
+   * của em; sau đó điểm của các bài. Quá thời gian chờ hoặc lỗi thì báo "Mạng yếu" kèm Thử lại.
+   */
+  async loadData(): Promise<void> {
+    const groupId = this.profile?.groupId;
+    const uid = this.profile?.uid ?? '';
+    if (!groupId) {
+      this.loading.set(false);
       return;
     }
-
-    // Batch query: get all grades for all assignments in one query
-    const assignmentIds = assignments.map((a) => a.id);
-    this.firestoreService
-      .getGradesByAssignmentIds(assignmentIds)
-      .subscribe((allGrades) => {
-        this.grades.set(allGrades);
+    const seq = ++this.loadSeq;
+    const cacheKey = `scoreboard:${uid}`;
+    type Snap = { students: any[]; assignments: Assignment[]; grades: any[]; mySubmissions: any[] };
+    if (!this.rows().length) {
+      const snap = loadSnapshot<Snap>(cacheKey);
+      if (snap?.students) {
+        this.students.set(snap.students);
+        this.assignments.set(snap.assignments);
+        this.grades.set(snap.grades);
+        this.mySubmissions.set(snap.mySubmissions);
+        this.updatePageSize();
         this.buildRows();
-      });
-  }
-
-  private loadMySubmissions(): void {
-    // Single query: get all my submissions instead of one per assignment
-    this.firestoreService.getSubmissionsByStudent(this.currentUid).subscribe({
-      next: (subs) => {
-        this.mySubmissions.set(subs);
-        this.buildRows();
-      },
-      error: () => {
-        this.mySubmissions.set([]);
-        this.buildRows();
-      },
-    });
+      }
+    }
+    this.loadError.set(false);
+    this.refreshing.set(true);
+    try {
+      const [students, assignments, mySubmissions] = await withTimeout(
+        Promise.all([
+          firstValueFrom(this.firestoreService.getStudentsByGroup(groupId)),
+          firstValueFrom(this.firestoreService.getVisibleAssignmentsForStudent(groupId, uid)),
+          firstValueFrom(this.firestoreService.getSubmissionsByStudent(this.currentUid)),
+        ]),
+      );
+      const grades = assignments.length
+        ? await withTimeout(firstValueFrom(this.firestoreService.getGradesByAssignmentIds(assignments.map((a) => a.id))))
+        : [];
+      if (seq !== this.loadSeq) return;
+      this.students.set(students);
+      this.assignments.set(assignments);
+      this.mySubmissions.set(mySubmissions);
+      this.grades.set(grades);
+      this.updatePageSize();
+      this.buildRows();
+      saveSnapshot(cacheKey, { students, assignments, grades, mySubmissions } satisfies Snap);
+    } catch {
+      if (seq === this.loadSeq) this.loadError.set(true);
+    } finally {
+      if (seq === this.loadSeq) {
+        this.loading.set(false);
+        this.refreshing.set(false);
+      }
+    }
   }
 
   buildRows(): void {

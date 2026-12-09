@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, RouterModule } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { StudentHomeComponent } from './home.component';
 import { FirestoreService } from '../../services/firestore.service';
 import { AuthService } from '../../services/auth.service';
@@ -27,7 +27,9 @@ async function renderHome(
   allSubmissions: Submission[],
   permissions: Permission[],
   assignmentsList: any[] = [],
+  overrides: Record<string, unknown> = {},
 ) {
+  localStorage.clear();
   const firestore = {
     updateStudent: async () => {},
     getGroup: () => of({ id: 'nhom1', name: 'Nhóm A' }),
@@ -35,13 +37,15 @@ async function renderHome(
     getUsersByIds: () => of([{ id: 'hs2', fullName: 'Trần Bình' }]),
     getAssignmentsByIds: async () => [{ id: 'bt1', title: 'Bài tập phân số' }],
     getHiddenAssignmentIds: () => of([]),
-    getAssignmentsPage: async () => ({ items: assignmentsList, hasMore: false }),
+    getAssignmentsByGroup: () => of(assignmentsList),
+    getSubmissionsByStudent: (studentId: string) => of(allSubmissions.filter((s) => s.studentId === studentId)),
     getSubmissionsByStudentForAssignments: async (studentId: string) =>
       allSubmissions.filter((s) => s.studentId === studentId),
     getAllSubmissionsByStudentAndAssignment: (studentId: string, assignmentId: string) =>
       of(allSubmissions.filter((s) => s.studentId === studentId && s.assignmentId === assignmentId)),
     getGradesBySubmissionIds: () => of([]),
     getCommentsBySubmissionIds: async () => [],
+    ...overrides,
   };
 
   TestBed.configureTestingModule({
@@ -117,5 +121,16 @@ describe('Trang chủ học sinh — Chống trùng lặp Lần nộp', () => {
     const newAttemptBtn = page.querySelector('.btn-new-attempt');
     expect(newAttemptBtn).not.toBeNull();
     expect(newAttemptBtn!.textContent!.trim()).toBe('Nộp bài lần 2');
+  });
+});
+
+describe('Trang chủ học sinh — mạng yếu', () => {
+  it('lỗi mạng thì báo "Mạng yếu" có nút Thử lại, không báo nhầm "Chưa có bài tập nào"', async () => {
+    const page = await renderHome([], [], [], {
+      getAssignmentsByGroup: () => throwError(() => new Error('offline')),
+    });
+    expect(page.textContent).toContain('Mạng yếu, chưa tải được');
+    expect(page.querySelector('.net-error button')?.textContent).toContain('Thử lại');
+    expect(page.textContent).not.toContain('Chưa có bài tập nào');
   });
 });
