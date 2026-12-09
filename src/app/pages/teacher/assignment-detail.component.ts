@@ -11,7 +11,7 @@ import { RefreshButtonComponent } from '../../shared/components/refresh-button.c
 import { MathTextComponent } from '../../shared/math/math-text.component';
 import { Assignment, Student, Submission, Grade } from '../../models';
 import { firstValueFrom, forkJoin } from 'rxjs';
-import { loadSnapshot, saveSnapshot, withTimeout } from '../../shared/page-cache';
+import { isQuotaError, loadSnapshot, quotaMessage, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import {
   recallFocusSubmission,
   rememberFocusAssignment,
@@ -430,7 +430,11 @@ interface StudentSubmissionRow {
         <div class="content" *ngIf="!loading">
           <!-- Mạng yếu: báo và cho thử lại; đang hiện danh sách lần trước thì ghi "Đang cập nhật…" -->
           <div class="net-banner net-error" *ngIf="loadError">
-            Mạng yếu, chưa tải được{{ rows.length ? ' dữ liệu mới' : '' }}.
+            @if (quotaMsg) {
+              {{ quotaMsg }}{{ rows.length ? ' Đang hiện danh sách lần trước.' : '' }}
+            } @else {
+              Mạng yếu, chưa tải được{{ rows.length ? ' dữ liệu mới' : '' }}.
+            }
             <button (click)="loadAssignmentDetail()">Thử lại</button>
           </div>
           <div class="net-banner" *ngIf="!loadError && refreshing">Đang cập nhật…</div>
@@ -626,6 +630,8 @@ export class AssignmentDetailComponent implements OnInit, OnDestroy {
   refreshing = false;
   /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
   loadError = false;
+  /** Lỗi do Hết lượt đọc: câu báo thay cho "Mạng yếu". */
+  quotaMsg = '';
 
   /**
    * Hiện ngay danh sách lần trước (lưu trên máy), rồi tải mới từ máy chủ; quá thời gian chờ hoặc lỗi thì báo
@@ -650,7 +656,8 @@ export class AssignmentDetailComponent implements OnInit, OnDestroy {
     this.refreshing = true;
     try {
       await withTimeout(this.refresh());
-    } catch {
+    } catch (e) {
+      this.quotaMsg = isQuotaError(e) ? quotaMessage.teacher() : '';
       this.loadError = true;
     } finally {
       this.loading = false;

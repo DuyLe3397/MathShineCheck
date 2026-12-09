@@ -99,6 +99,10 @@ Một mục trong tab Thông báo của giáo viên, sinh ra khi có Lần nộp
 Một email gửi tới hộp thư cố định của giáo viên mỗi khi **học sinh** tạo một Lần nộp, một Nhận xét theo ảnh, hoặc một thảo luận/trả lời thảo luận. Mỗi sự kiện đúng một email, dù có bao nhiêu giáo viên; giáo viên tự viết thì không gửi. Email kèm tên học sinh, nhóm/lớp, bài tập, toàn văn nội dung và một link mở đúng chỗ như khi bấm Thông báo. Không thay thế Thông báo: gửi email thất bại thì Thông báo vẫn còn.
 _Avoid_: mail cmt, thông báo email
 
+**Hết lượt đọc**:
+Khi hệ thống đã dùng hết lượt đọc dữ liệu miễn phí trong ngày, một số số liệu (như các ô số trên Tổng quan) không tải được cho tới giờ cấp lại: 0h giờ Thái Bình Dương, tức 15h giờ Việt Nam (14h khi Mỹ theo giờ mùa hè). Không phải mạng yếu: tải lại bao nhiêu lần cũng không được. Giáo viên được báo rõ nguyên nhân và giờ có lại; học sinh chỉ thấy "Hệ thống đang tạm nghỉ" kèm giờ cập nhật lại. Trang vẫn hiện dữ liệu lần trước nếu có.
+_Avoid_: mạng yếu (cho trường hợp này), lỗi hệ thống, quota
+
 **Bật thông báo Zalo**:
 Việc một học sinh liên kết một tài khoản Zalo với mình để nhận Thông báo Zalo: bấm "Nhận thông báo qua Zalo" trên trang chủ học sinh rồi gửi mã cho Zalo Bot. Mỗi học sinh liên kết nhiều nhất một Zalo; giáo viên thấy em nào đã bật và tên Zalo đã liên kết trên trang Học sinh, và tắt hộ được (tắt im lặng, bot không nhắn). Học sinh tự tắt bằng cách nhắn "tắt" cho bot.
 _Avoid_: đăng ký Zalo, kết nối bot

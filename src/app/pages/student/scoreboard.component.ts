@@ -1,6 +1,6 @@
 import { Component, inject, OnDestroy, OnInit, signal, HostListener } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { loadSnapshot, saveSnapshot, withTimeout } from '../../shared/page-cache';
+import { isQuotaError, loadSnapshot, quotaMessage, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
@@ -384,7 +384,11 @@ interface ScoreRow {
     <!-- Mạng yếu: báo và cho thử lại; đang hiện dữ liệu lần trước thì ghi "Đang cập nhật…" -->
     @if (loadError()) {
       <div class="net-banner net-error">
-        Mạng yếu, chưa tải được{{ rows().length ? ' dữ liệu mới' : '' }}.
+        @if (quotaMsg()) {
+          {{ quotaMsg() }}{{ rows().length ? ' Em vẫn xem được dữ liệu lần trước.' : '' }}
+        } @else {
+          Mạng yếu, chưa tải được{{ rows().length ? ' dữ liệu mới' : '' }}.
+        }
         <button (click)="loadData()">Thử lại</button>
       </div>
     } @else if (refreshing() && !loading()) {
@@ -553,6 +557,8 @@ export class ScoreboardComponent implements OnInit, OnDestroy {
   refreshing = signal(false);
   /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
   loadError = signal(false);
+  /** Lỗi do Hết lượt đọc: câu báo thay cho "Mạng yếu". */
+  quotaMsg = signal('');
   private loadSeq = 0;
   private readonly onOnline = () => {
     if (this.loadError()) this.loadData();
@@ -655,8 +661,12 @@ export class ScoreboardComponent implements OnInit, OnDestroy {
       this.updatePageSize();
       this.buildRows();
       saveSnapshot(cacheKey, { students, assignments, grades, mySubmissions } satisfies Snap);
-    } catch {
-      if (seq === this.loadSeq) this.loadError.set(true);
+    } catch (e) {
+      const quota = isQuotaError(e);
+      if (seq === this.loadSeq) {
+        this.quotaMsg.set(quota ? quotaMessage.student() : '');
+        this.loadError.set(true);
+      }
     } finally {
       if (seq === this.loadSeq) {
         this.loading.set(false);

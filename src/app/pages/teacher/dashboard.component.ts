@@ -1,6 +1,6 @@
 import { Component, inject, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { watchOpenAssignments } from '../../shared/open-assignment-tabs';
-import { loadSnapshot, saveSnapshot, withTimeout } from '../../shared/page-cache';
+import { isQuotaError, loadSnapshot, quotaMessage, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule, RouterLink } from '@angular/router';
 import { FirestoreService } from '../../services/firestore.service';
@@ -551,7 +551,7 @@ interface PendingAssignmentItem {
         <div class="content">
           <!-- Mạng yếu: báo và cho thử lại; đang hiện số liệu lần trước thì ghi "Đang cập nhật…" -->
           <div class="net-banner net-error" *ngIf="loadError">
-            Mạng yếu, chưa tải được số liệu mới.
+            {{ quotaMsg ? quotaMsg + ' Đang hiện số liệu lần trước.' : 'Mạng yếu, chưa tải được số liệu mới.' }}
             <button (click)="reloadStats()">Thử lại</button>
           </div>
           <div class="net-banner" *ngIf="!loadError && refreshing">Đang cập nhật…</div>
@@ -705,6 +705,8 @@ export class TeacherDashboardComponent implements OnInit, OnDestroy {
   refreshing = false;
   /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
   loadError = false;
+  /** Lỗi do Hết lượt đọc: câu báo thay cho "Mạng yếu". */
+  quotaMsg = '';
 
   /** Hiện ngay số liệu lần trước (lưu trên máy), rồi tải mới; quá thời gian chờ hoặc lỗi thì báo "Mạng yếu" (ADR 0011). */
   async reloadStats(): Promise<void> {
@@ -722,7 +724,8 @@ export class TeacherDashboardComponent implements OnInit, OnDestroy {
         gradedToday: this.gradedToday,
         averageScore: this.averageScore,
       });
-    } catch {
+    } catch (e) {
+      this.quotaMsg = isQuotaError(e) ? quotaMessage.teacher() : '';
       this.loadError = true;
     } finally {
       this.refreshing = false;

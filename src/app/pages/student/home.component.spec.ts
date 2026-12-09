@@ -133,4 +133,14 @@ describe('Trang chủ học sinh — mạng yếu', () => {
     expect(page.querySelector('.net-error button')?.textContent).toContain('Thử lại');
     expect(page.textContent).not.toContain('Chưa có bài tập nào');
   });
+
+  it('Hết lượt đọc thì không báo "Mạng yếu" mà báo tạm nghỉ, kèm giờ có lại', async () => {
+    const page = await renderHome([], [], [], {
+      getAssignmentsByGroup: () => throwError(() => ({ code: 'resource-exhausted', message: 'Quota exceeded.' })),
+    });
+    const text = page.textContent!.replace(/\s+/g, ' ');
+    expect(text).toMatch(/Hệ thống đang tạm nghỉ, dữ liệu sẽ cập nhật lại lúc \d{1,2}h/);
+    expect(text).not.toContain('Mạng yếu');
+    expect(page.querySelector('.net-error button')?.textContent).toContain('Thử lại');
+  });
 });

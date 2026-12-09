@@ -5,7 +5,7 @@ import {
   rememberFocusAssignment,
   rememberFocusGroup,
 } from '../../shared/focus-submission';
-import { loadSnapshot, saveSnapshot, withTimeout } from '../../shared/page-cache';
+import { isQuotaError, loadSnapshot, quotaMessage, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
@@ -555,7 +555,11 @@ import { MathPlainPipe } from '../../shared/math/math-plain.pipe';
 
             <div *ngIf="loading" class="loading-state">Đang tải...</div>
             <div class="net-banner net-error" *ngIf="loadError">
-              Mạng yếu, chưa tải được{{ assignments.length ? ' dữ liệu mới' : '' }}.
+              @if (quotaMsg) {
+                {{ quotaMsg }}{{ assignments.length ? ' Đang hiện danh sách lần trước.' : '' }}
+              } @else {
+                Mạng yếu, chưa tải được{{ assignments.length ? ' dữ liệu mới' : '' }}.
+              }
               <button (click)="loadAssignments()">Thử lại</button>
             </div>
             <div class="net-banner" *ngIf="!loadError && refreshing && !loading">Đang cập nhật…</div>
@@ -723,8 +727,8 @@ export class AssignmentManagementComponent implements OnInit {
       );
       saveSnapshot('asg-mgmt:meta', { classes, groups });
       this.selectGroupFrom(classes, groups);
-    } catch {
-      if (!meta) this.loadError = true;
+    } catch (e) {
+      if (!meta) this.failLoad(e);
     }
   }
 
@@ -878,7 +882,14 @@ export class AssignmentManagementComponent implements OnInit {
   refreshing = false;
   /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
   loadError = false;
+  /** Lỗi do Hết lượt đọc: câu báo thay cho "Mạng yếu". */
+  quotaMsg = '';
   private loadSeq = 0;
+
+  private failLoad(e: unknown): void {
+    this.quotaMsg = isQuotaError(e) ? quotaMessage.teacher() : '';
+    this.loadError = true;
+  }
 
   /**
    * Hiện ngay danh sách bài lần trước của nhóm (lưu trên máy), rồi tải mới; quá thời gian chờ hoặc lỗi thì báo
@@ -907,8 +918,8 @@ export class AssignmentManagementComponent implements OnInit {
       saveSnapshot(key, data);
       if (!data.some((a) => a.id === this.selectedAssignmentId)) this.selectedAssignmentId = null;
       if (focus && !snap) this.scrollToSelected('center');
-    } catch {
-      if (seq === this.loadSeq) this.loadError = true;
+    } catch (e) {
+      if (seq === this.loadSeq) this.failLoad(e);
     } finally {
       if (seq === this.loadSeq) {
         this.loading = false;

@@ -1,6 +1,6 @@
 import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { loadSnapshot, saveSnapshot, withTimeout } from '../../shared/page-cache';
+import { isQuotaError, loadSnapshot, quotaMessage, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
@@ -571,7 +571,11 @@ import { FormulaPreviewComponent } from '../../shared/math/formula-preview.compo
       <!-- Mạng yếu: báo và cho thử lại; đang hiện dữ liệu lần trước thì ghi "Đang cập nhật…" -->
       @if (loadError()) {
         <div class="net-banner net-error">
-          Mạng yếu, chưa tải được{{ submission() ? ' đầy đủ' : '' }}.
+          @if (quotaMsg()) {
+            {{ quotaMsg() }}{{ submission() ? ' Em vẫn xem được dữ liệu lần trước.' : '' }}
+          } @else {
+            Mạng yếu, chưa tải được{{ submission() ? ' đầy đủ' : '' }}.
+          }
           <button (click)="retryLoad()">Thử lại</button>
         </div>
       } @else if (refreshing() && !loading()) {
@@ -864,7 +868,15 @@ export class ResultsComponent implements OnInit, OnDestroy {
   refreshing = signal(false);
   /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
   loadError = signal(false);
+  /** Lỗi do Hết lượt đọc: câu báo thay cho "Mạng yếu". */
+  quotaMsg = signal('');
   private loadSeq = 0;
+
+  private failLoad(e: unknown): void {
+    const quota = isQuotaError(e);
+    this.quotaMsg.set(quota ? quotaMessage.student() : '');
+    this.loadError.set(true);
+  }
   private readonly onOnline = () => {
     if (this.loadError()) this.loadData();
   };
@@ -932,8 +944,8 @@ export class ResultsComponent implements OnInit, OnDestroy {
       this.grade.set(grade);
       this.applyComments(comments);
       saveSnapshot(cacheKey, { submission: sub, title: assignment?.title || '', grade, comments } satisfies Snap);
-    } catch {
-      if (seq === this.loadSeq) this.loadError.set(true);
+    } catch (e) {
+      if (seq === this.loadSeq) this.failLoad(e);
     } finally {
       if (seq === this.loadSeq) {
         this.loading.set(false);
@@ -947,8 +959,8 @@ export class ResultsComponent implements OnInit, OnDestroy {
     try {
       const urls = await withTimeout(this.imageService.getSubmissionImages(submission.imageIds || []), 45000);
       this.submittedImages.set(urls);
-    } catch {
-      this.loadError.set(true);
+    } catch (e) {
+      this.failLoad(e);
     } finally {
       this.imagesLoading.set(false);
     }

@@ -5,7 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 import { FirestoreService } from '../../services/firestore.service';
-import { loadSnapshot, saveSnapshot, withTimeout } from '../../shared/page-cache';
+import { isQuotaError, loadSnapshot, quotaMessage, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import { StudentNotificationService } from '../../services/student-notification.service';
 import { StudentNavbarComponent } from './student-navbar.component';
 import { ZaloLinkCardComponent } from './zalo-link-card.component';
@@ -338,7 +338,11 @@ interface PendingRequest {
       <!-- Mạng yếu: báo và cho thử lại; đang hiện dữ liệu lần trước thì ghi "Đang cập nhật…" -->
       @if (loadError()) {
         <div class="net-banner net-error">
-          Mạng yếu, chưa tải được{{ assignments().length ? ' dữ liệu mới' : '' }}.
+          @if (quotaMsg()) {
+            {{ quotaMsg() }}{{ assignments().length ? ' Em vẫn xem được dữ liệu lần trước.' : '' }}
+          } @else {
+            Mạng yếu, chưa tải được{{ assignments().length ? ' dữ liệu mới' : '' }}.
+          }
           <button (click)="loadData()">Thử lại</button>
         </div>
       } @else if (refreshing() && !loading()) {
@@ -475,6 +479,8 @@ export class StudentHomeComponent implements OnInit, OnDestroy {
   refreshing = signal(false);
   /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
   loadError = signal(false);
+  /** Lỗi do Hết lượt đọc: câu báo thay cho "Mạng yếu". */
+  quotaMsg = signal('');
 
   private readonly PAGE_SIZE = 8;
   /** Toàn bộ bài (đã bỏ Bài bị ẩn, đã ghép lần nộp/điểm); hiện dần PAGE_SIZE bài một đợt khi cuộn. */
@@ -562,8 +568,12 @@ export class StudentHomeComponent implements OnInit, OnDestroy {
       this.showMore(true);
       saveSnapshot(cacheKey, { items: this.allItems, groupName: this.groupName() });
       this.loadUnreadCommentCounts(submissions);
-    } catch {
-      if (seq === this.loadSeq) this.loadError.set(true);
+    } catch (e) {
+      const quota = isQuotaError(e);
+      if (seq === this.loadSeq) {
+        this.quotaMsg.set(quota ? quotaMessage.student() : '');
+        this.loadError.set(true);
+      }
     } finally {
       if (seq === this.loadSeq) {
         this.loading.set(false);
