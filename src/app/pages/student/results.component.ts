@@ -1,4 +1,4 @@
-import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { isQuotaError, loadSnapshot, quotaMessage, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import { CommonModule } from '@angular/common';
@@ -14,6 +14,7 @@ import { CommentAttachmentsComponent } from '../../shared/components/comment-att
 import { CommentAttachmentsEditorComponent } from '../../shared/components/comment-attachments-editor.component';
 import { AutoGrowDirective } from '../../shared/auto-grow.directive';
 import { formatScore } from '../../shared/score';
+import { readResultPreview, ResultPreview } from './result-preview';
 import { MathTextComponent } from '../../shared/math/math-text.component';
 import { FormulaButtonComponent } from '../../shared/math/formula-button.component';
 import { FormulaPreviewComponent } from '../../shared/math/formula-preview.component';
@@ -350,6 +351,23 @@ import { FormulaPreviewComponent } from '../../shared/math/formula-preview.compo
         color: #64748b;
       }
 
+      /* Khung một ảnh bài làm đang tải / không tải được (ảnh hiện dần, từng ảnh một) */
+      .image-slot {
+        min-height: 220px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.4rem;
+        color: #64748b;
+        font-size: 0.9rem;
+        background: #f1f5f9;
+      }
+      .image-slot.failed {
+        color: #b91c1c;
+        background: #fef2f2;
+      }
+
       .images-loading {
         text-align: center;
         padding: 2.5rem 1rem;
@@ -561,9 +579,9 @@ import { FormulaPreviewComponent } from '../../shared/math/formula-preview.compo
         Xem bài làm của bạn khác
       </button>
     </div>
-    @if (submission() && assignmentTitle()) {
+    @if (assignmentTitle()) {
       <div class="assignment-bar" [title]="assignmentTitle()">
-        Bài: <strong>{{ assignmentTitle() }}</strong> · Lần {{ submission()!.attemptNumber || 1 }}
+        Bài: <strong>{{ assignmentTitle() }}</strong> · Lần {{ attemptNumber() }}
       </div>
     }
 
@@ -607,15 +625,21 @@ import { FormulaPreviewComponent } from '../../shared/math/formula-preview.compo
           </div>
         }
 
-        @if (!imagesLoading() && submittedImages().length > 0) {
+        @if (imageSlots().length > 0) {
           <div class="submission-images">
-            @for (url of submittedImages(); track $index; let i = $index) {
+            @for (url of imageSlots(); track $index; let i = $index) {
               <div class="submission-image-card" [id]="'sub-img-' + i">
-                <img
-                  [src]="url"
-                  alt="Submitted image"
-                  (click)="openZoom(i)"
-                />
+                @if (url) {
+                  <img
+                    [src]="url"
+                    alt="Submitted image"
+                    (click)="openZoom(i)"
+                  />
+                } @else if (url === null) {
+                  <div class="image-slot failed">Chưa tải được ảnh {{ i + 1 }}, em bấm Thử lại ở trên nhé.</div>
+                } @else {
+                  <div class="image-slot"><div class="spinner"></div>Đang tải ảnh {{ i + 1 }}…</div>
+                }
 
                 <div class="comments-section">
                   <div class="comments-header" (click)="toggleComments($index)">
@@ -833,7 +857,16 @@ export class ResultsComponent implements OnInit, OnDestroy {
   protected readonly formatScore = formatScore;
 
   grade = signal<Grade | null>(null);
-  submittedImages = signal<string[]>([]);
+  /** Ảnh bài làm theo thứ tự, hiện dần từng ảnh: chuỗi là ảnh đã tải, undefined đang tải, null không tải được. */
+  imageSlots = signal<(string | null | undefined)[]>([]);
+  /** Danh sách ảnh cho Màn hình xem ảnh bài làm (giữ đúng vị trí; ảnh chưa có là chuỗi rỗng). */
+  submittedImages = computed(() => this.imageSlots().map((u) => u || ''));
+  /** Ảnh đang tải theo danh sách nào (để không tải lại khi đã có đủ). */
+  private imageIdsLoaded = '';
+  /** Thông tin trang chủ đưa sang khi bấm "Xem bài ›" (hiện ngay khi chưa tải xong). */
+  private preview: ResultPreview | null = null;
+  attemptNumber = computed(() => this.submission()?.attemptNumber || this.previewAttempt() || 1);
+  private previewAttempt = signal(0);
   commentsMap = signal<Record<number, SubmissionComment[]>>({});
   newComments = signal<Record<number, string>>({});
   loading = signal(true);
@@ -888,6 +921,7 @@ export class ResultsComponent implements OnInit, OnDestroy {
       return;
     }
     window.addEventListener('online', this.onOnline);
+    this.applyPreview(submissionId);
     this.loadData();
     this.firestoreService
       .updateSubmission(submissionId, { lastCommentSeenAt: new Date().toISOString() })
@@ -896,6 +930,19 @@ export class ResultsComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     window.removeEventListener('online', this.onOnline);
+  }
+
+  /** Vừa bấm "Xem bài ›" ở trang chủ: hiện ngay tên bài, lần nộp, điểm và bắt đầu tải ảnh, trước khi đọc máy chủ. */
+  private applyPreview(submissionId: string): void {
+    const p = readResultPreview(submissionId);
+    if (!p) return;
+    this.preview = p;
+    this.assignmentId = p.assignmentId;
+    this.assignmentTitle.set(p.title);
+    this.previewAttempt.set(p.attemptNumber);
+    if (p.score !== undefined) this.grade.set({ scoreValue: p.score } as Grade);
+    this.loading.set(false);
+    if (p.imageIds.length) this.loadSubmissionImages(p.imageIds);
   }
 
   /**
@@ -917,6 +964,7 @@ export class ResultsComponent implements OnInit, OnDestroy {
         this.grade.set(snap.grade);
         this.applyComments(snap.comments || []);
         this.loading.set(false);
+        if (snap.submission.imageIds?.length) this.loadSubmissionImages(snap.submission.imageIds);
       }
     }
     this.loadError.set(false);
@@ -931,7 +979,7 @@ export class ResultsComponent implements OnInit, OnDestroy {
       }
       this.submission.set(sub);
       this.assignmentId = sub.assignmentId;
-      if (!this.submittedImages().length) this.loadSubmissionImages(sub);
+      this.loadSubmissionImages(sub.imageIds || []);
       const [assignment, grade, comments] = await withTimeout(
         Promise.all([
           this.firestoreService.getAssignment(sub.assignmentId),
@@ -954,16 +1002,32 @@ export class ResultsComponent implements OnInit, OnDestroy {
     }
   }
 
-  private async loadSubmissionImages(submission: Submission): Promise<void> {
-    this.imagesLoading.set(true);
-    try {
-      const urls = await withTimeout(this.imageService.getSubmissionImages(submission.imageIds || []), 45000);
-      this.submittedImages.set(urls);
-    } catch (e) {
-      this.failLoad(e);
-    } finally {
-      this.imagesLoading.set(false);
-    }
+  /**
+   * Tải ảnh bài làm song song, ảnh nào xong hiện ảnh đó (khung "Đang tải ảnh…" thay chỗ ảnh chưa có).
+   * Đã có đủ ảnh của đúng danh sách này thì thôi; force (Thử lại) thì tải lại những ảnh chưa có.
+   */
+  private loadSubmissionImages(imageIds: string[], force = false): void {
+    const key = imageIds.join(',');
+    const slots = this.imageSlots();
+    const same = key === this.imageIdsLoaded;
+    if (same && (!force || slots.every((u) => u))) return;
+    this.imageIdsLoaded = key;
+    this.imagesLoading.set(false);
+    this.imageSlots.set(imageIds.map((_, i) => (same && slots[i]) || undefined));
+    imageIds.forEach((id, i) => {
+      if (this.imageSlots()[i]) return;
+      withTimeout(this.imageService.getSubmissionImage(id), 45000)
+        .then((url) => this.setImageSlot(key, i, url ?? null))
+        .catch((e) => {
+          this.setImageSlot(key, i, null);
+          this.failLoad(e);
+        });
+    });
+  }
+
+  private setImageSlot(key: string, i: number, url: string | null): void {
+    if (key !== this.imageIdsLoaded) return;
+    this.imageSlots.update((s) => s.map((u, j) => (j === i ? url : u)));
   }
 
   private applyComments(comments: SubmissionComment[]): void {
@@ -980,8 +1044,8 @@ export class ResultsComponent implements OnInit, OnDestroy {
   /** Thử lại: tải lại dữ liệu, và ảnh bài làm nếu lần trước chưa tải được. */
   retryLoad(): void {
     this.loadData();
-    const sub = this.submission();
-    if (sub && !this.submittedImages().length) this.loadSubmissionImages(sub);
+    const ids = this.submission()?.imageIds || this.preview?.imageIds;
+    if (ids) this.loadSubmissionImages(ids, true);
   }
 
   /** Tải lại nhận xét (sau khi gửi / sửa / xoá). */

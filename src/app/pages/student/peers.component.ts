@@ -1,4 +1,6 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { isQuotaError, loadSnapshot, quotaMessage, saveSnapshot, withTimeout } from '../../shared/page-cache';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
@@ -18,7 +20,8 @@ interface PeerAttempt {
   attemptNumber: number;
   score?: number;
   submissionId: string;
-  imageUrls: string[];
+  /** Ảnh được xem: mọi ảnh bài của em, ảnh đầu bài bạn đã cho phép; bài chưa được phép thì rỗng. */
+  imageIds: string[];
 }
 
 interface PeerInfo {
@@ -127,6 +130,47 @@ interface PeerInfo {
       }
       .peer-thumb.blurred img {
         filter: blur(14px);
+      }
+      /* Ảnh đang tải: khung xám nhấp nháy, ảnh tải xong tự hiện */
+      .thumb-loading {
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(90deg, #e2e8f0, #f1f5f9, #e2e8f0);
+        background-size: 200% 100%;
+        animation: thumb-pulse 1.2s ease-in-out infinite;
+      }
+      @keyframes thumb-pulse {
+        0% {
+          background-position: 100% 0;
+        }
+        100% {
+          background-position: -100% 0;
+        }
+      }
+      .net-banner {
+        background: #eff6ff;
+        color: #1d4ed8;
+        border-radius: 10px;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+        font-size: 0.88rem;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .net-banner.net-error {
+        background: #fef2f2;
+        color: #b91c1c;
+      }
+      .net-banner button {
+        border: none;
+        background: #2563eb;
+        color: #fff;
+        border-radius: 8px;
+        padding: 4px 12px;
+        font-weight: 600;
+        cursor: pointer;
       }
 
       .attempt-row {
@@ -272,14 +316,27 @@ interface PeerInfo {
     </div>
 
     <div class="container">
+      <!-- Mạng yếu: báo và cho thử lại; đang hiện danh sách lần trước thì ghi "Đang cập nhật…" -->
+      @if (loadError()) {
+        <div class="net-banner net-error">
+          @if (quotaMsg()) {
+            {{ quotaMsg() }}{{ peers().length ? ' Em vẫn xem được dữ liệu lần trước.' : '' }}
+          } @else {
+            Mạng yếu, chưa tải được{{ peers().length ? ' dữ liệu mới' : '' }}.
+          }
+          <button (click)="loadPeers()">Thử lại</button>
+        </div>
+      } @else if (refreshing() && !loading()) {
+        <div class="net-banner">Đang cập nhật…</div>
+      }
       @if (loading()) {
         <div class="loading">
           <div class="spinner"></div>
-          Tải danh sách bài làm của các học sinh sẽ hơi lâu, vui lòng đợi...
+          Đang tải danh sách bài làm…
         </div>
       }
 
-      @if (!loading() && peers().length === 0) {
+      @if (!loading() && !loadError() && peers().length === 0) {
         <div class="empty-state">
           <div class="icon">∅</div>
           <p>Chưa có học sinh nào</p>
@@ -334,7 +391,7 @@ interface PeerInfo {
                 </span>
               </div>
               <div class="attempt-images">
-                @for (url of a.imageUrls; track $index; let i = $index) {
+                @for (imageId of a.imageIds; track $index; let i = $index) {
                   <div
                     class="peer-thumb"
                     [id]="'peer-img-' + a.submissionId + '-' + i"
@@ -346,7 +403,11 @@ interface PeerInfo {
                       openZoom(a, i, peer.student.uid, peer.permissionStatus)
                     "
                   >
-                    <img [src]="url" alt="Bài làm" />
+                    @if (imageUrls()[imageId]; as url) {
+                      <img [src]="url" alt="Bài làm" />
+                    } @else {
+                      <div class="thumb-loading"></div>
+                    }
                   </div>
                 }
               </div>
@@ -358,7 +419,7 @@ interface PeerInfo {
 
     <!-- Màn hình xem ảnh bài làm (CONTEXT.md): ‹ › chỉ trong ảnh của một Lần nộp -->
     <attachment-lightbox
-      [urls]="zoomAttempt()?.imageUrls || []"
+      [urls]="zoomUrls()"
       label="Ảnh"
       [index]="zoomIndex()"
       (indexChange)="onZoomIndexChange($event)"
@@ -385,7 +446,7 @@ interface PeerInfo {
     </div>
   `,
 })
-export class PeersComponent implements OnInit {
+export class PeersComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private authService = inject(AuthService);
@@ -402,134 +463,148 @@ export class PeersComponent implements OnInit {
   zoomAttempt = signal<PeerAttempt | null>(null);
   zoomIndex = signal<number | null>(null);
 
+  /** Ảnh đã tải, theo imageId (ảnh hiện dần, từng ảnh một). */
+  imageUrls = signal<Record<string, string>>({});
+  zoomUrls = computed(() => (this.zoomAttempt()?.imageIds || []).map((id) => this.imageUrls()[id] || ''));
+  /** Đang tải dữ liệu mới từ máy chủ (trong lúc vẫn hiện danh sách lần trước). */
+  refreshing = signal(false);
+  /** Mạng yếu: quá thời gian chờ hoặc lỗi, hiện nút Thử lại. */
+  loadError = signal(false);
+  /** Lỗi do Hết lượt đọc: câu báo thay cho "Mạng yếu". */
+  quotaMsg = signal('');
+  private loadSeq = 0;
+  private readonly onOnline = () => {
+    if (this.loadError()) this.loadPeers();
+  };
+
   ngOnInit(): void {
     this.assignmentId = this.route.snapshot.paramMap.get('assignmentId') || '';
     if (!this.assignmentId) {
       this.router.navigate(['/student/home']);
       return;
     }
+    window.addEventListener('online', this.onOnline);
     this.loadPeers();
   }
 
-  private async loadPeers(): Promise<void> {
+  ngOnDestroy(): void {
+    window.removeEventListener('online', this.onOnline);
+  }
+
+  /**
+   * Hiện ngay danh sách lần trước (lưu trên máy), rồi tải song song tên bài, học sinh trong nhóm, lần nộp, điểm,
+   * Yêu cầu xem bài bạn của em; có danh sách là hiện ngay, ảnh tải sau và hiện dần. Quá thời gian chờ hoặc lỗi
+   * thì báo "Mạng yếu" kèm Thử lại.
+   */
+  async loadPeers(): Promise<void> {
     const uid = this.profile?.uid;
     const groupId = this.profile?.groupId;
     if (!uid || !groupId) {
       this.loading.set(false);
       return;
     }
+    const seq = ++this.loadSeq;
+    const cacheKey = `peers:${this.assignmentId}:${uid}`;
+    type Snap = { title: string; peers: PeerInfo[] };
+    if (!this.peers().length) {
+      const snap = loadSnapshot<Snap>(cacheKey);
+      if (snap?.peers) {
+        this.assignmentTitle = snap.title;
+        this.peers.set(snap.peers);
+        this.loading.set(false);
+        this.loadImages(snap.peers);
+      }
+    }
+    this.loadError.set(false);
+    this.refreshing.set(true);
+    try {
+      const [assignment, students, allSubmissions, allGrades, permissions] = await withTimeout(
+        Promise.all([
+          this.firestoreService.getAssignment(this.assignmentId),
+          firstValueFrom(this.firestoreService.getStudentsByGroup(groupId)),
+          firstValueFrom(this.firestoreService.getSubmissionsByAssignment(this.assignmentId)),
+          firstValueFrom(this.firestoreService.getGradesByAssignment(this.assignmentId)),
+          firstValueFrom(this.firestoreService.getPermissionsByRequester(uid)),
+        ]),
+      );
+      if (seq !== this.loadSeq) return;
+      this.assignmentTitle = assignment?.title || 'Bài tập';
+      const peerList = this.buildPeers(uid, students, allSubmissions, allGrades, permissions);
+      this.peers.set(peerList);
+      saveSnapshot(cacheKey, { title: this.assignmentTitle, peers: peerList } satisfies Snap);
+      this.loadImages(peerList);
+    } catch (e) {
+      if (seq === this.loadSeq) {
+        this.quotaMsg.set(isQuotaError(e) ? quotaMessage.student() : '');
+        this.loadError.set(true);
+      }
+    } finally {
+      if (seq === this.loadSeq) {
+        this.loading.set(false);
+        this.refreshing.set(false);
+      }
+    }
+  }
 
-    const assignment = await this.firestoreService.getAssignment(
-      this.assignmentId,
-    );
-    this.assignmentTitle = assignment?.title || 'Bài tập';
-
-    // Load all data using batch queries
-    const [students, allSubmissions, allGrades, permissions] = await Promise.all([
-      // 1. Get all students in group
-      new Promise<Student[]>((resolve) => {
-        this.firestoreService.getStudentsByGroup(groupId).subscribe({
-          next: (s) => resolve(s),
-          error: () => resolve([]),
-        });
-      }),
-      // 2. Get all submissions for this assignment (batch query)
-      new Promise<Submission[]>((resolve) => {
-        this.firestoreService.getSubmissionsByAssignment(this.assignmentId).subscribe({
-          next: (s) => resolve(s),
-          error: () => resolve([]),
-        });
-      }),
-      // 3. Get all grades for this assignment (batch query)
-      new Promise<Grade[]>((resolve) => {
-        this.firestoreService.getGradesByAssignment(this.assignmentId).subscribe({
-          next: (g) => resolve(g),
-          error: () => resolve([]),
-        });
-      }),
-      // 4. Get permissions where current user is requester
-      new Promise<Permission[]>((resolve) => {
-        this.firestoreService.getPermissionsByRequester(uid).subscribe({
-          next: (p) => resolve(p),
-          error: () => resolve([]),
-        });
-      }),
-    ]);
-
-    // Create lookup maps for efficient data access
+  private buildPeers(
+    uid: string,
+    students: Student[],
+    allSubmissions: Submission[],
+    allGrades: Grade[],
+    permissions: Permission[],
+  ): PeerInfo[] {
     const submissionsByStudent = new Map<string, Submission[]>();
     const gradeBySubmissionId = new Map<string, Grade>();
     const permissionByOwnerId = new Map<string, Permission>();
-    
-    allSubmissions.forEach(sub => {
-      const studentSubs = submissionsByStudent.get(sub.studentId) || [];
-      studentSubs.push(sub);
-      submissionsByStudent.set(sub.studentId, studentSubs);
+    allSubmissions.forEach((sub) => {
+      const list = submissionsByStudent.get(sub.studentId) || [];
+      list.push(sub);
+      submissionsByStudent.set(sub.studentId, list);
+    });
+    allGrades.forEach((grade) => gradeBySubmissionId.set(grade.submissionId, grade));
+    permissions.forEach((perm) => {
+      if (perm.assignmentId === this.assignmentId) permissionByOwnerId.set(perm.ownerId, perm);
     });
 
-    allGrades.forEach(grade => {
-      gradeBySubmissionId.set(grade.submissionId, grade);
-    });
-
-    permissions.forEach(perm => {
-      if (perm.assignmentId === this.assignmentId) {
-        permissionByOwnerId.set(perm.ownerId, perm);
-      }
-    });
-
-    // Tải ảnh của mọi học sinh, mọi lần nộp song song
-    const peerList: PeerInfo[] = await Promise.all(students.map(async (student) => {
-      const subs = (submissionsByStudent.get(student.uid) || [])
-        .slice()
-        .sort((a, b) => {
-          const aNum = a.attemptNumber ?? Number.MAX_SAFE_INTEGER;
-          const bNum = b.attemptNumber ?? Number.MAX_SAFE_INTEGER;
-          if (aNum !== bNum) return aNum - bNum;
-          return (a.submittedAt || '').localeCompare(b.submittedAt || '');
-        });
-
-      const attempts: PeerAttempt[] = await Promise.all(subs.map(async (sub, i) => {
-        let score: number | undefined;
-
-        if (sub.status === 'graded') {
-          const grade = gradeBySubmissionId.get(sub.id);
-          if (grade) score = grade.scoreValue;
-        }
-
-        // Load images if it's the current user's own submission (all images)
-        // or if permission is granted for other students (first image only)
-        const isOwnSubmission = student.uid === uid;
-        const hasPermission = isOwnSubmission || permissionByOwnerId.get(student.uid)?.status === 'granted';
-        const imageIds = !hasPermission
-          ? []
-          : isOwnSubmission
-            ? sub.imageIds
-            : sub.imageIds.slice(0, 1);
-        const imageUrls = await this.imageService.getSubmissionImages(imageIds);
-
-        return {
-          attemptNumber: sub.attemptNumber || i + 1,
-          score,
-          submissionId: sub.id,
-          imageUrls,
-        };
+    return students.map((student) => {
+      const isOwn = student.uid === uid;
+      const perm = isOwn ? undefined : permissionByOwnerId.get(student.uid);
+      const permissionStatus: PeerInfo['permissionStatus'] =
+        perm?.status === 'granted' || perm?.status === 'pending' || perm?.status === 'denied' ? perm.status : 'none';
+      const subs = (submissionsByStudent.get(student.uid) || []).slice().sort((a, b) => {
+        const aNum = a.attemptNumber ?? Number.MAX_SAFE_INTEGER;
+        const bNum = b.attemptNumber ?? Number.MAX_SAFE_INTEGER;
+        if (aNum !== bNum) return aNum - bNum;
+        return (a.submittedAt || '').localeCompare(b.submittedAt || '');
+      });
+      const attempts: PeerAttempt[] = subs.map((sub, i) => ({
+        attemptNumber: sub.attemptNumber || i + 1,
+        score: sub.status === 'graded' ? gradeBySubmissionId.get(sub.id)?.scoreValue : undefined,
+        submissionId: sub.id,
+        // Bài của em: mọi ảnh; bài bạn đã cho phép: ảnh đầu; còn lại: không tải ảnh
+        imageIds: isOwn ? sub.imageIds || [] : permissionStatus === 'granted' ? (sub.imageIds || []).slice(0, 1) : [],
       }));
+      return { student, attempts, permissionStatus };
+    });
+  }
 
-      let permissionStatus: 'none' | 'pending' | 'granted' | 'denied' = 'none';
-      if (student.uid !== uid) {
-        const perm = permissionByOwnerId.get(student.uid);
-        if (perm) {
-          if (perm.status === 'granted') permissionStatus = 'granted';
-          else if (perm.status === 'pending') permissionStatus = 'pending';
-          else if (perm.status === 'denied') permissionStatus = 'denied';
+  /** Tải ảnh song song (bài của em trước), ảnh nào xong hiện ảnh đó. */
+  private loadImages(peers: PeerInfo[]): void {
+    const uid = this.profile?.uid;
+    const ordered = [...peers].sort((a, b) => Number(b.student.uid === uid) - Number(a.student.uid === uid));
+    for (const peer of ordered) {
+      for (const a of peer.attempts) {
+        for (const id of a.imageIds) {
+          if (this.imageUrls()[id]) continue;
+          this.imageService
+            .getSubmissionImage(id)
+            .then((url) => {
+              if (url) this.imageUrls.update((m) => ({ ...m, [id]: url }));
+            })
+            .catch(() => {});
         }
       }
-
-      return { student, attempts, permissionStatus };
-    }));
-
-    this.peers.set(peerList);
-    this.loading.set(false);
+    }
   }
 
   async requestView(peer: PeerInfo): Promise<void> {

@@ -10,6 +10,8 @@ import { StudentNotificationService } from '../../services/student-notification.
 import { StudentNavbarComponent } from './student-navbar.component';
 import { ZaloLinkCardComponent } from './zalo-link-card.component';
 import { MathPlainPipe } from '../../shared/math/math-plain.pipe';
+import { recallStudentViewed, rememberStudentViewed } from '../../shared/focus-submission';
+import { ResultPreview } from './result-preview';
 import {
   Assignment,
   Submission,
@@ -22,6 +24,8 @@ interface AttemptInfo {
   status: 'submitted' | 'graded';
   score?: number;
   gradedAt?: string;
+  /** Ảnh của Lần nộp, đưa sang trang kết quả để tải ảnh ngay (bản lưu cũ có thể thiếu). */
+  imageIds?: string[];
 }
 
 interface AssignmentWithAttempts extends Assignment {
@@ -130,6 +134,19 @@ interface PendingRequest {
         border-color: #2563eb;
         box-shadow: 0 3px 12px rgba(37, 99, 235, 0.2);
       }
+      .assignment-card {
+        -webkit-tap-highlight-color: transparent;
+      }
+      /* Bài vừa xem (CONTEXT.md): viền xanh giữ đến khi mở bài khác */
+      .assignment-card.card-last {
+        border-color: #2563eb;
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25);
+      }
+      /* Vừa chạm thẻ: tô xanh nhạt ngay trong lúc sang trang xem bài bạn */
+      .assignment-card.card-opening {
+        border-color: #2563eb;
+        background: #eff6ff;
+      }
       .card-header {
         display: flex;
         justify-content: space-between;
@@ -183,7 +200,8 @@ interface PendingRequest {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 0.5rem 0.75rem;
+        gap: 0.5rem;
+        padding: 0.4rem 0.4rem 0.4rem 0.75rem;
         margin-top: 0.5rem;
         background: #f8fafc;
         border-radius: 8px;
@@ -237,20 +255,50 @@ interface PendingRequest {
         white-space: nowrap;
         flex-shrink: 0;
       }
+      /* Nút "Xem bài ›": cao 40px dễ chạm; di chuột / chạm / đang mở thì tô xanh đậm */
       .btn-view-attempt {
-        padding: 0.3rem 0.7rem;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        min-height: 40px;
+        padding: 0 0.95rem;
         border: 1.5px solid #2563eb;
-        border-radius: 6px;
-        background: transparent;
+        border-radius: 10px;
+        background: #fff;
         color: #2563eb;
-        font-size: 0.78rem;
-        font-weight: 600;
+        font-size: 0.9rem;
+        font-weight: 700;
         cursor: pointer;
-        transition: all 0.2s;
+        transition:
+          background 0.15s,
+          color 0.15s;
         flex-shrink: 0;
+        white-space: nowrap;
+        -webkit-tap-highlight-color: transparent;
       }
-      .btn-view-attempt:hover {
-        background: #eff6ff;
+      .btn-view-attempt:hover,
+      .btn-view-attempt:active,
+      .btn-view-attempt.is-opening {
+        background: #2563eb;
+        color: #fff;
+      }
+      .btn-spinner {
+        width: 14px;
+        height: 14px;
+        border: 2px solid rgba(255, 255, 255, 0.45);
+        border-top-color: #fff;
+        border-radius: 50%;
+        animation: btn-spin 0.7s linear infinite;
+      }
+      @keyframes btn-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      /* Dòng Lần nộp vừa xem */
+      .attempt-row.attempt-last {
+        background: #dbeafe;
+        border-color: #93c5fd;
       }
       .comment-badge {
         display: inline-block;
@@ -381,7 +429,14 @@ interface PendingRequest {
           </div>
         }
         @for (item of assignments(); track item.id) {
-          <div class="assignment-card" (click)="viewPeers(item.id)">
+          <!-- Bài vừa xem (CONTEXT.md): viền xanh cả thẻ; chạm thẻ thì đổi màu ngay rồi sang trang xem bài bạn -->
+          <div
+            class="assignment-card"
+            [id]="'asg-' + item.id"
+            [class.card-last]="lastViewed()?.assignmentId === item.id"
+            [class.card-opening]="opening() === 'card:' + item.id"
+            (click)="viewPeers(item.id)"
+          >
             <div class="card-header">
               <div class="card-info">
                 <div class="assignment-title">{{ item.title }}</div>
@@ -404,7 +459,10 @@ interface PendingRequest {
             </div>
 
             @for (attempt of item.attempts; track attempt.submissionId) {
-              <div class="attempt-row">
+              <div
+                class="attempt-row"
+                [class.attempt-last]="lastViewed()?.submissionId === attempt.submissionId"
+              >
                 <span class="attempt-label">
                   Kết quả chấm BTVN lần {{ attempt.attemptNumber }}:
                   @if (attempt.status === 'graded' && attempt.score != null) {
@@ -425,9 +483,14 @@ interface PendingRequest {
                 </span>
                 <button
                   class="btn-view-attempt"
-                  (click)="viewAttempt($event, attempt.submissionId)"
+                  [class.is-opening]="opening() === attempt.submissionId"
+                  (click)="viewAttempt($event, item, attempt)"
                 >
-                  Xem
+                  @if (opening() === attempt.submissionId) {
+                    <span class="btn-spinner"></span> Đang mở…
+                  } @else {
+                    Xem bài ›
+                  }
                   @if (unreadCommentCounts()[attempt.submissionId]) {
                     <span class="comment-badge"
                       >+{{ unreadCommentCounts()[attempt.submissionId] }}</span
@@ -482,6 +545,13 @@ export class StudentHomeComponent implements OnInit, OnDestroy {
   /** Lỗi do Hết lượt đọc: câu báo thay cho "Mạng yếu". */
   quotaMsg = signal('');
 
+  /** Bài vừa xem (CONTEXT.md): thẻ khoanh viền xanh, dòng Lần nộp tô xanh nhạt. */
+  lastViewed = signal(recallStudentViewed());
+  /** Vừa bấm mở (submissionId, hoặc 'card:' + assignmentId): đổi màu ngay trong lúc sang trang. */
+  opening = signal<string | null>(null);
+  /** Đã cuộn về Bài vừa xem chưa (chỉ một lần mỗi lần vào trang). */
+  private restored = false;
+
   private readonly PAGE_SIZE = 8;
   /** Toàn bộ bài (đã bỏ Bài bị ẩn, đã ghép lần nộp/điểm); hiện dần PAGE_SIZE bài một đợt khi cuộn. */
   private allItems: AssignmentWithAttempts[] = [];
@@ -514,6 +584,7 @@ export class StudentHomeComponent implements OnInit, OnDestroy {
     }
     window.addEventListener('online', this.onOnline);
     this.loadData();
+    this.preloadNextPages();
   }
 
   ngOnDestroy(): void {
@@ -582,11 +653,41 @@ export class StudentHomeComponent implements OnInit, OnDestroy {
     }
   }
 
+  /**
+   * Quay về trang chủ: hiện đủ bài tới Bài vừa xem rồi cuộn thẻ đó ra giữa màn hình (một lần, ngay khi có danh sách).
+   * Bài vừa xem không còn trong danh sách (bị ẩn, bị xoá) thì thôi.
+   */
+  private restoreLastViewed(): void {
+    const viewed = this.lastViewed();
+    if (this.restored || !viewed || !this.allItems.length) return;
+    this.restored = true;
+    const idx = this.allItems.findIndex((a) => a.id === viewed.assignmentId);
+    if (idx < 0) return;
+    if (idx >= this.shown) {
+      this.shown = Math.ceil((idx + 1) / this.PAGE_SIZE) * this.PAGE_SIZE;
+      this.assignments.set(this.allItems.slice(0, this.shown));
+      this.hasMore.set(this.shown < this.allItems.length);
+    }
+    setTimeout(() => document.getElementById('asg-' + viewed.assignmentId)?.scrollIntoView({ block: 'center' }));
+  }
+
+  /** Tải sẵn mã trang kết quả và trang xem bài bạn lúc trang chủ rảnh, để bấm là sang trang ngay. */
+  private preloadNextPages(): void {
+    const run = () => {
+      import('./results.component').catch(() => {});
+      import('./peers.component').catch(() => {});
+    };
+    const idle = (window as { requestIdleCallback?: (cb: () => void) => void }).requestIdleCallback;
+    if (idle) idle(run);
+    else setTimeout(run, 1500);
+  }
+
   /** Hiện thêm một đợt bài (không cần mạng: dữ liệu đã tải đủ). reset: hiện lại từ đầu, giữ số bài đang hiện. */
   private showMore(reset = false): void {
     this.shown = reset ? Math.max(this.shown, this.PAGE_SIZE) : this.shown + this.PAGE_SIZE;
     this.assignments.set(this.allItems.slice(0, this.shown));
     this.hasMore.set(this.shown < this.allItems.length);
+    if (reset) this.restoreLastViewed();
   }
 
   loadMore(): void {
@@ -676,6 +777,7 @@ export class StudentHomeComponent implements OnInit, OnDestroy {
           status: sub.status as 'submitted' | 'graded',
           score,
           gradedAt,
+          imageIds: sub.imageIds || [],
         });
       }
 
@@ -784,13 +886,34 @@ export class StudentHomeComponent implements OnInit, OnDestroy {
     );
   }
 
+  /** Chạm thẻ bài: ghi nhận Bài vừa xem, tô màu ngay rồi sang trang xem bài bạn. */
   viewPeers(assignmentId: string): void {
-    this.router.navigate(['/student/peers', assignmentId]);
+    if (this.opening()) return;
+    this.opening.set('card:' + assignmentId);
+    rememberStudentViewed({ assignmentId });
+    this.router.navigate(['/student/peers', assignmentId]).finally(() => this.opening.set(null));
   }
 
-  viewAttempt(event: Event, submissionId: string): void {
+  /**
+   * "Xem bài ›": ghi nhận Bài vừa xem kèm Lần nộp, nút đổi "Đang mở…" ngay, sang trang kết quả kèm sẵn tên bài,
+   * lần nộp, điểm và ảnh để trang đó hiện ngay.
+   */
+  viewAttempt(event: Event, item: AssignmentWithAttempts, attempt: AttemptInfo): void {
     event.stopPropagation();
-    this.router.navigate(['/student/results', submissionId]);
+    if (this.opening()) return;
+    this.opening.set(attempt.submissionId);
+    rememberStudentViewed({ assignmentId: item.id, submissionId: attempt.submissionId });
+    const resultPreview: ResultPreview = {
+      submissionId: attempt.submissionId,
+      assignmentId: item.id,
+      title: item.title,
+      attemptNumber: attempt.attemptNumber,
+      score: attempt.status === 'graded' ? attempt.score : undefined,
+      imageIds: attempt.imageIds || [],
+    };
+    this.router
+      .navigate(['/student/results', attempt.submissionId], { state: { resultPreview } })
+      .finally(() => this.opening.set(null));
   }
 
   submitAttempt(

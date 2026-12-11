@@ -42,3 +42,25 @@ export const rememberFocusAssignment = (assignmentId: string, groupId?: string):
 export const recallFocusAssignment = (): string | null => load(ASSIGNMENT_KEY);
 export const rememberFocusGroup = (groupId: string): void => save(GROUP_KEY, groupId);
 export const recallFocusGroup = (): string | null => load(GROUP_KEY);
+
+// Bài vừa xem trên trang chủ học sinh (CONTEXT.md): mở bằng "Xem bài ›" (kèm Lần nộp) hoặc chạm thẻ bài;
+// quay về trang chủ thì cuộn tới thẻ đó và khoanh viền xanh. Lưu theo phiên trình duyệt.
+const STUDENT_VIEWED_KEY = 'mathshine.studentLastViewed';
+
+export interface StudentLastViewed {
+  assignmentId: string;
+  submissionId?: string;
+}
+
+export function rememberStudentViewed(viewed: StudentLastViewed): void {
+  save(STUDENT_VIEWED_KEY, JSON.stringify(viewed));
+}
+
+export function recallStudentViewed(): StudentLastViewed | null {
+  try {
+    const v = JSON.parse(load(STUDENT_VIEWED_KEY) || 'null');
+    return v?.assignmentId ? v : null;
+  } catch {
+    return null;
+  }
+}

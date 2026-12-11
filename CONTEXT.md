@@ -119,6 +119,10 @@ _Avoid_: yêu cầu (đứng một mình, dễ lẫn với Yêu cầu xem bài b
 Học sinh xin một học sinh khác cho xem bài làm của mình ở một Bài tập; người được xin chấp nhận hoặc từ chối. Không liên quan tới Bài bị ẩn.
 _Avoid_: quyền, permission (khi nói chung chung)
 
+**Bài vừa xem**:
+Bài tập học sinh vừa mở từ trang chủ, bằng nút "Xem bài ›" của một Lần nộp (sang trang kết quả) hoặc chạm vào thẻ bài (sang trang xem bài bạn). Quay về trang chủ (nút Quay lại, nút Back hay menu Trang chủ) thì trang tự cuộn tới thẻ bài đó, khoanh viền xanh cả thẻ và tô xanh nhạt dòng Lần nộp vừa xem (nếu mở bằng nút "Xem bài ›"). Viền giữ đến khi em mở bài khác; đóng trình duyệt mở lại thì hết.
+_Avoid_: bài đang chọn, bài focus
+
 ## Relationships
 
 - Một **Nhóm** thuộc một **Lớp**; một **Học sinh** thuộc một **Nhóm**

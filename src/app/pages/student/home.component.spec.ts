@@ -124,6 +124,48 @@ describe('Trang chủ học sinh — Chống trùng lặp Lần nộp', () => {
   });
 });
 
+describe('Trang chủ học sinh — Bài vừa xem', () => {
+  afterEach(() => sessionStorage.clear());
+
+  // 12 bài, bài thứ 11 (ngoài 8 bài hiện đầu) có Lần nộp vừa xem
+  const assignments = Array.from({ length: 12 }, (_, i) => ({
+    id: `bt${i}`,
+    groupId: 'nhom1',
+    title: `Bài ${i}`,
+    orderKey: i,
+  }));
+  const viewedSub: Submission = { ...submission('s10', 'hs1', 1), assignmentId: 'bt10' };
+
+  it('quay về trang chủ: hiện tới bài vừa xem, khoanh viền xanh thẻ và tô dòng Lần nộp đó', async () => {
+    sessionStorage.setItem(
+      'mathshine.studentLastViewed',
+      JSON.stringify({ assignmentId: 'bt10', submissionId: 's10' }),
+    );
+    const page = await renderHome([viewedSub], [], assignments);
+    const card = page.querySelector('#asg-bt10');
+    expect(card).withContext('bài ngoài 8 bài đầu vẫn được hiện ra').not.toBeNull();
+    expect(card!.classList).toContain('card-last');
+    expect(page.querySelectorAll('.card-last').length).toBe(1);
+    expect(card!.querySelector('.attempt-row')!.classList).toContain('attempt-last');
+  });
+
+  it('chưa xem bài nào thì không khoanh thẻ nào', async () => {
+    const page = await renderHome([viewedSub], [], assignments);
+    expect(page.querySelectorAll('.card-last').length).toBe(0);
+  });
+
+  it('nút xem kết quả ghi "Xem bài ›"; bấm thì ghi nhận Bài vừa xem kèm Lần nộp', async () => {
+    const page = await renderHome([{ ...viewedSub, assignmentId: 'bt0' }], [], assignments);
+    const btn = page.querySelector('#asg-bt0 .btn-view-attempt') as HTMLButtonElement;
+    expect(btn.textContent).toContain('Xem bài ›');
+    btn.click();
+    expect(JSON.parse(sessionStorage.getItem('mathshine.studentLastViewed')!)).toEqual({
+      assignmentId: 'bt0',
+      submissionId: 's10',
+    });
+  });
+});
+
 describe('Trang chủ học sinh — mạng yếu', () => {
   it('lỗi mạng thì báo "Mạng yếu" có nút Thử lại, không báo nhầm "Chưa có bài tập nào"', async () => {
     const page = await renderHome([], [], [], {
