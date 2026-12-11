@@ -8,6 +8,7 @@ import { Firestore, doc, getDoc, setDoc, collection, query, where, getDocs, upda
 import { BehaviorSubject, from, Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { UserProfile } from '../models';
+import { TeacherNotificationStore } from './teacher-notification.store';
 
 const STUDENT_SESSION_KEY = 'mathshine_student';
 /** Hồ sơ giáo viên lưu trên máy: mở web là vào thẳng, không chờ mạng (vẫn tải lại ngầm). */
@@ -32,6 +33,7 @@ function readCachedTeacher(): UserProfile | null {
 export class AuthService {
   private auth = inject(Auth);
   private firestore = inject(Firestore);
+  private teacherNotifications = inject(TeacherNotificationStore);
 
   private currentUserSubject = new BehaviorSubject<User | null>(null);
   currentUser$ = this.currentUserSubject.asObservable();
@@ -87,6 +89,7 @@ export class AuthService {
         // Đã đăng xuất (hoặc phiên hết hạn): bỏ hồ sơ giáo viên đã lưu
         if (readCachedTeacher()) {
           localStorage.removeItem(TEACHER_PROFILE_KEY);
+          this.teacherNotifications.clear();
           if (this.currentProfile?.role === 'teacher') this.userProfileSubject.next(null);
         }
       }
@@ -212,6 +215,7 @@ export class AuthService {
   async logout(): Promise<void> {
     localStorage.removeItem(STUDENT_SESSION_KEY);
     localStorage.removeItem(TEACHER_PROFILE_KEY);
+    this.teacherNotifications.clear();
     const profile = this.currentProfile;
     if (profile?.role === 'teacher' || this.currentUser) {
       await signOut(this.auth);

@@ -1,11 +1,11 @@
 import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
 import { NotificationRefreshService } from '../../services/notification-refresh.service';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 import { FirestoreService } from '../../services/firestore.service';
 import { TeacherNotification } from '../../models';
+import { TeacherNotificationStore } from '../../services/teacher-notification.store';
 import { MathPlainPipe } from '../math/math-plain.pipe';
 
 @Component({
@@ -228,11 +228,12 @@ export class TeacherNotificationBellComponent implements OnInit, OnDestroy {
   private router = inject(Router);
   private notificationRefresh = inject(NotificationRefreshService);
 
-  notifications = signal<TeacherNotification[]>([]);
+  private store = inject(TeacherNotificationStore);
+
+  notifications = this.store.notifications;
+  unreadCount = this.store.unreadCount;
   popupOpen = signal(false);
   clearing = signal(false);
-
-  unreadCount = signal(0);
 
   /** Lắc nhẹ mục Thông báo khi nút Làm mới mang về thông báo chưa đọc mới. */
   shaking = signal(false);
@@ -241,10 +242,11 @@ export class TeacherNotificationBellComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     const profile = this.authService.currentProfile;
     if (!profile?.uid) return;
-    this.load(profile.uid).catch(() => {});
+    // Chuyển trang dùng lại danh sách đã đọc; chỉ nút Làm mới mới đọc lại.
+    this.store.ensureLoaded(profile.uid).catch(() => {});
     this.unregister = this.notificationRefresh.register(async () => {
       const before = this.unreadCount();
-      await this.load(profile.uid);
+      await this.store.reload(profile.uid);
       if (this.unreadCount() > before) {
         this.shaking.set(true);
         setTimeout(() => this.shaking.set(false), 700);
@@ -254,12 +256,6 @@ export class TeacherNotificationBellComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.unregister?.();
-  }
-
-  private async load(uid: string): Promise<void> {
-    const items = await firstValueFrom(this.firestoreService.getNotificationsForTeacher(uid));
-    this.notifications.set(items);
-    this.unreadCount.set(items.filter((n) => !n.isRead).length);
   }
 
   togglePopup(): void {
@@ -276,10 +272,7 @@ export class TeacherNotificationBellComponent implements OnInit, OnDestroy {
     this.clearing.set(true);
     try {
       await this.firestoreService.markAllNotificationsRead(profile.uid);
-      this.notifications.update((list) =>
-        list.map((x) => ({ ...x, isRead: true })),
-      );
-      this.unreadCount.set(0);
+      this.store.markAllRead();
     } catch {
       /* keep as is on error */
     } finally {
@@ -290,10 +283,7 @@ export class TeacherNotificationBellComponent implements OnInit, OnDestroy {
   openNotification(n: TeacherNotification): void {
     this.closePopup();
     this.firestoreService.markNotificationRead(n.id).catch(() => {});
-    this.notifications.update((list) =>
-      list.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)),
-    );
-    this.unreadCount.update((c) => Math.max(0, c - 1));
+    this.store.markRead(n.id);
 
     if (n.type === 'submission' && n.submissionId) {
       this.router.navigate(['/teacher/grade', n.submissionId], {
