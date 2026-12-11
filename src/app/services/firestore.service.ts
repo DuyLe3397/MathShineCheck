@@ -25,7 +25,8 @@ import {
   QueryDocumentSnapshot,
 } from '@angular/fire/firestore';
 import { firstValueFrom, forkJoin, from, Observable, of } from 'rxjs';
-import { catchError, map, shareReplay } from 'rxjs/operators';
+import { catchError, finalize, map, shareReplay, tap } from 'rxjs/operators';
+import { dropSnapshot, isSavedToday, loadSnapshot, saveSnapshot } from '../shared/page-cache';
 import { ImageService } from './image.service';
 import {
   SchoolClass,
@@ -53,50 +54,48 @@ export class FirestoreService {
   private firestore = inject(Firestore);
   private imageService = inject(ImageService);
 
-  // Memory cache for reference data
-  private classesCache$: Observable<SchoolClass[]> | null = null;
-  private groupsCache$: Observable<Group[]> | null = null;
-  private classesCacheTime = 0;
-  private groupsCacheTime = 0;
-  private readonly CACHE_TTL = 60 * 1000; // 60 seconds
+  // ==================== LỚP, NHÓM (dùng chung nhiều trang giáo viên) ====================
+  /** Đang đọc danh sách lớp/nhóm: các trang gọi cùng lúc dùng chung một lần đọc. */
+  private refInFlight = new Map<'classes' | 'groups', Observable<unknown[]>>();
+
+  /**
+   * Danh sách lớp hoặc nhóm: đã đọc trong hôm nay thì dùng bản lưu trên máy, không tốn lượt đọc (ADR 0012).
+   * fromServer: đọc lại từ máy chủ (Làm mới). Thêm/xoá lớp, nhóm thì bỏ bản lưu (dropRefList).
+   */
+  private refList<T>(name: 'classes' | 'groups', fromServer: boolean): Observable<T[]> {
+    const key = `ref:${name}`;
+    if (!fromServer) {
+      const pending = this.refInFlight.get(name);
+      if (pending) return pending as Observable<T[]>;
+      const snap = isSavedToday(key) ? loadSnapshot<T[]>(key) : null;
+      if (snap) return of(snap);
+    }
+    const fetcher = fromServer ? getDocsFromServer : getDocs;
+    const list$ = from(fetcher(collection(this.firestore, name))).pipe(
+      map((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T)),
+      tap((list) => saveSnapshot(key, list)),
+      finalize(() => this.refInFlight.delete(name)),
+      shareReplay(1),
+    );
+    this.refInFlight.set(name, list$);
+    return list$;
+  }
+
+  private dropRefList(name: 'classes' | 'groups'): void {
+    this.refInFlight.delete(name);
+    dropSnapshot(`ref:${name}`);
+  }
 
   // ==================== CLASSES ====================
   getClasses(
     source: 'default' | 'server' | 'cache' = 'default',
   ): Observable<SchoolClass[]> {
-    // For 'server' source, bypass cache
-    if (source === 'server') {
-      const ref = collection(this.firestore, 'classes');
-      return from(getDocsFromServer(ref)).pipe(
-        map((snap) =>
-          snap.docs.map((d) => ({ id: d.id, ...d.data() }) as SchoolClass),
-        ),
+    if (source === 'cache') {
+      return from(getDocsFromCache(collection(this.firestore, 'classes'))).pipe(
+        map((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }) as SchoolClass)),
       );
     }
-
-    // Use cache if valid
-    const now = Date.now();
-    if (this.classesCache$ && (now - this.classesCacheTime) < this.CACHE_TTL && source !== 'cache') {
-      return this.classesCache$;
-    }
-
-    const ref = collection(this.firestore, 'classes');
-    const fetcher = source === 'cache' ? getDocsFromCache : getDocs;
-    
-    const observable = from(fetcher(ref)).pipe(
-      map((snap) =>
-        snap.docs.map((d) => ({ id: d.id, ...d.data() }) as SchoolClass),
-      ),
-      shareReplay(1)
-    );
-
-    // Cache the observable
-    if (source === 'default') {
-      this.classesCache$ = observable;
-      this.classesCacheTime = now;
-    }
-
-    return observable;
+    return this.refList<SchoolClass>('classes', source === 'server');
   }
 
   async createClass(data: Partial<SchoolClass>): Promise<string> {
@@ -104,11 +103,13 @@ export class FirestoreService {
       ...data,
       createdAt: new Date().toISOString(),
     });
+    this.dropRefList('classes');
     return ref.id;
   }
 
   async deleteClass(id: string): Promise<void> {
     await deleteDoc(doc(this.firestore, 'classes', id));
+    this.dropRefList('classes');
   }
 
   // ==================== CASCADE DELETE ====================
@@ -242,40 +243,27 @@ export class FirestoreService {
   }
 
   // ==================== GROUPS ====================
+  /**
+   * Nhóm của một lớp. Mặc định lọc từ danh sách mọi nhóm (bản lưu trong ngày, ADR 0012); 'server' hỏi thẳng
+   * máy chủ chỉ nhóm của lớp đó (trang đăng nhập học sinh: luôn mới, ít lượt đọc).
+   */
   getGroupsByClass(
     classId: string,
     source: 'default' | 'server' | 'cache' = 'default',
   ): Observable<Group[]> {
-    const ref = query(
-      collection(this.firestore, 'groups'),
-      where('classId', '==', classId),
-    );
-    const fetcher =
-      source === 'server'
-        ? getDocsFromServer
-        : source === 'cache'
-          ? getDocsFromCache
-          : getDocs;
+    if (source === 'default') {
+      return this.getAllGroups().pipe(map((groups) => groups.filter((g) => g.classId === classId)));
+    }
+    const ref = query(collection(this.firestore, 'groups'), where('classId', '==', classId));
+    const fetcher = source === 'server' ? getDocsFromServer : getDocsFromCache;
     return from(fetcher(ref)).pipe(
       map((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Group)),
     );
   }
 
-  getAllGroups(): Observable<Group[]> {
-    // Use cache if valid
-    const now = Date.now();
-    if (this.groupsCache$ && (now - this.groupsCacheTime) < this.CACHE_TTL) {
-      return this.groupsCache$;
-    }
-
-    const observable = from(getDocs(collection(this.firestore, 'groups'))).pipe(
-      map((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Group)),
-      shareReplay(1)
-    );
-
-    this.groupsCache$ = observable;
-    this.groupsCacheTime = now;
-    return observable;
+  /** Mọi nhóm; fromServer: đọc lại từ máy chủ (Làm mới). */
+  getAllGroups(fromServer = false): Observable<Group[]> {
+    return this.refList<Group>('groups', fromServer);
   }
 
   async createGroup(data: Partial<Group>): Promise<string> {
@@ -283,11 +271,13 @@ export class FirestoreService {
       ...data,
       createdAt: new Date().toISOString(),
     });
+    this.dropRefList('groups');
     return ref.id;
   }
 
   async deleteGroup(id: string): Promise<void> {
     await deleteDoc(doc(this.firestore, 'groups', id));
+    this.dropRefList('groups');
   }
 
   // ==================== STUDENTS ====================
@@ -1040,7 +1030,8 @@ export class FirestoreService {
     );
   }
 
-  async createOrUpdateGrade(data: Partial<Grade>): Promise<void> {
+  /** Lưu điểm (thêm mới hoặc sửa điểm sẵn có của Lần nộp); trả về điểm đã lưu để trang khác sửa bản lưu (ADR 0012). */
+  async createOrUpdateGrade(data: Partial<Grade>): Promise<Grade> {
     let existing;
     if (data.submissionId) {
       existing = query(
@@ -1060,19 +1051,29 @@ export class FirestoreService {
     } else {
       snap = { empty: true } as any;
     }
+    const gradedAt = new Date().toISOString();
     if (snap.empty) {
-      await addDoc(collection(this.firestore, 'grades'), {
+      const ref = await addDoc(collection(this.firestore, 'grades'), {
         ...data,
-        gradedAt: new Date().toISOString(),
+        gradedAt,
       });
-    } else {
-      await updateDoc(doc(this.firestore, 'grades', snap.docs[0].id), {
-        scoreValue: data.scoreValue,
-        comment: data.comment,
-        gradedBy: data.gradedBy,
-        gradedAt: new Date().toISOString(),
-      });
+      return { ...data, id: ref.id, gradedAt } as Grade;
     }
+    const existingDoc = snap.docs[0];
+    await updateDoc(doc(this.firestore, 'grades', existingDoc.id), {
+      scoreValue: data.scoreValue,
+      comment: data.comment,
+      gradedBy: data.gradedBy,
+      gradedAt,
+    });
+    return {
+      ...existingDoc.data(),
+      id: existingDoc.id,
+      scoreValue: data.scoreValue,
+      comment: data.comment,
+      gradedBy: data.gradedBy,
+      gradedAt,
+    } as Grade;
   }
 
   // ==================== COMMENTS ====================

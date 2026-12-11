@@ -5,7 +5,8 @@ import {
   rememberFocusAssignment,
   rememberFocusGroup,
 } from '../../shared/focus-submission';
-import { isQuotaError, loadSnapshot, quotaMessage, saveSnapshot, withTimeout } from '../../shared/page-cache';
+import { isQuotaError, isSavedToday, loadSnapshot, patchSnapshot, quotaMessage, saveSnapshot, snapshotSavedAt, withTimeout } from '../../shared/page-cache';
+import { AssignmentDetailSnap, assignmentDetailKey } from '../../shared/teacher-snapshots';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
@@ -462,7 +463,7 @@ import { MathPlainPipe } from '../../shared/math/math-plain.pipe';
 
       <main class="main">
         <div class="header">
-          <app-refresh-button [action]="refresh" [disabled]="!selectedGroupId" />
+          <app-refresh-button [action]="refresh" [disabled]="!selectedGroupId" [dataAt]="listAt" />
           <h1>Quản lý bài tập</h1>
         </div>
 
@@ -818,9 +819,10 @@ export class AssignmentManagementComponent implements OnInit {
     try {
       await this.firestoreService.setAssignmentOrderKeys(keys);
       for (const x of list) if (keys[x.id] !== undefined) x.orderKey = keys[x.id];
+      patchSnapshot<Assignment[]>(`asg-mgmt:list:${this.selectedGroupId}`, () => list);
     } catch (err: any) {
       alert('Không lưu được thứ tự: ' + (err?.message || ''));
-      this.loadAssignments();
+      this.loadAssignments(false, true);
     }
   }
 
@@ -871,12 +873,22 @@ export class AssignmentManagementComponent implements OnInit {
     this.loadAssignments();
   }
 
-  /** Làm mới danh sách bài tập của nhóm đang chọn. */
+  /** Làm mới danh sách bài tập của nhóm đang chọn (đọc máy chủ, cập nhật bản lưu). */
   refresh = async (): Promise<void> => {
-    this.assignments = await firstValueFrom(
-      this.firestoreService.getAssignmentsByGroup(this.selectedGroupId),
-    );
+    const groupId = this.selectedGroupId;
+    const data = await firstValueFrom(this.firestoreService.getAssignmentsByGroup(groupId));
+    if (groupId !== this.selectedGroupId) return;
+    this.assignments = data;
+    this.saveList(groupId, data);
   };
+
+  /** Giờ đọc máy chủ của danh sách đang hiện, cho nút Làm mới hiện "Cập nhật lúc …". */
+  listAt: number | null = null;
+
+  private saveList(groupId: string, data: Assignment[]): void {
+    saveSnapshot(`asg-mgmt:list:${groupId}`, data);
+    this.listAt = snapshotSavedAt(`asg-mgmt:list:${groupId}`);
+  }
 
   /** Đang tải dữ liệu mới từ máy chủ (trong lúc vẫn hiện danh sách lần trước). */
   refreshing = false;
@@ -892,19 +904,26 @@ export class AssignmentManagementComponent implements OnInit {
   }
 
   /**
-   * Hiện ngay danh sách bài lần trước của nhóm (lưu trên máy), rồi tải mới; quá thời gian chờ hoặc lỗi thì báo
-   * "Mạng yếu" + Thử lại. focus: cuộn bài đang khoanh ra giữa (khi quay về trang này).
+   * Hiện ngay danh sách bài lần trước của nhóm (lưu trên máy). Đã đọc trong hôm nay thì thôi (ADR 0012); chưa thì
+   * tải mới, quá thời gian chờ hoặc lỗi thì báo "Mạng yếu" + Thử lại. focus: cuộn bài đang khoanh ra giữa (khi quay
+   * về trang này). force: vừa thêm/sửa/xoá bài, đọc lại dù đã có bản hôm nay.
    */
-  async loadAssignments(focus = false): Promise<void> {
+  async loadAssignments(focus = false, force = false): Promise<void> {
     const groupId = this.selectedGroupId;
     if (!groupId) return;
     const seq = ++this.loadSeq;
     const key = `asg-mgmt:list:${groupId}`;
     const snap = loadSnapshot<Assignment[]>(key);
+    this.listAt = snapshotSavedAt(key);
     if (snap) {
       this.assignments = snap;
       this.loading = false;
       if (focus) this.scrollToSelected('center');
+      if (!force && isSavedToday(key)) {
+        this.loadError = false;
+        this.refreshing = false;
+        return;
+      }
     } else {
       this.assignments = [];
       this.loading = true;
@@ -915,7 +934,7 @@ export class AssignmentManagementComponent implements OnInit {
       const data = await withTimeout(firstValueFrom(this.firestoreService.getAssignmentsByGroup(groupId)));
       if (seq !== this.loadSeq) return;
       this.assignments = data;
-      saveSnapshot(key, data);
+      this.saveList(groupId, data);
       if (!data.some((a) => a.id === this.selectedAssignmentId)) this.selectedAssignmentId = null;
       if (focus && !snap) this.scrollToSelected('center');
     } catch (e) {
@@ -950,7 +969,7 @@ export class AssignmentManagementComponent implements OnInit {
       .then(() => {
         this.newAssignment = { title: '', sessionDate: '', description: '' };
         this.saving = false;
-        this.loadAssignments();
+        this.loadAssignments(false, true);
       })
       .catch(() => {
         this.saving = false;
@@ -980,10 +999,16 @@ export class AssignmentManagementComponent implements OnInit {
     this.firestoreService
       .updateAssignment(this.renameTarget.id, { title: this.renameTitle.trim() })
       .then(() => {
+        // Chi tiết bài tập của bài này hiện đúng tên mới mà khỏi đọc lại (ADR 0012)
+        const title = this.renameTitle.trim();
+        patchSnapshot<AssignmentDetailSnap>(assignmentDetailKey(this.renameTarget!.id), (d) => ({
+          ...d,
+          assignment: { ...d.assignment, title },
+        }));
         this.renameTarget = null;
         this.renameTitle = '';
         this.renaming = false;
-        this.loadAssignments();
+        this.loadAssignments(false, true);
       })
       .catch(() => {
         this.renaming = false;
@@ -1004,7 +1029,7 @@ export class AssignmentManagementComponent implements OnInit {
       .deleteAssignmentCascade(this.deleteTarget.id)
       .then(() => {
         this.deleteTarget = null;
-        this.loadAssignments();
+        this.loadAssignments(false, true);
       });
   }
 

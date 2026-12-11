@@ -1,3 +1,4 @@
+import { applyGradedToSnapshots } from '../../shared/teacher-snapshots';
 import {
   Component,
   HostBinding,
@@ -1811,7 +1812,7 @@ studentName = '';
       if (this.submission?.id) {
         gradeData.submissionId = this.submission.id;
       }
-      await this.firestoreService.createOrUpdateGrade(gradeData);
+      const saved = await this.firestoreService.createOrUpdateGrade(gradeData);
       if (this.submission) {
         await this.firestoreService.updateSubmissionStatus(
           this.submissionId,
@@ -1825,6 +1826,8 @@ studentName = '';
           );
         }
       }
+      // Chi tiết bài tập và Tổng quan sửa bản lưu của mình, quay về khỏi đọc lại (ADR 0012)
+      if (this.submission) applyGradedToSnapshots(this.submission, saved);
       if (sendZalo && this.submission?.id) this.firestoreService.requestZaloNotice(this.submission.id);
       this.savedScore = this.scoreValue;
       this.savedComment = this.overallComment;

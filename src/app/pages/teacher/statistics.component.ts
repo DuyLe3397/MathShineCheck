@@ -23,6 +23,14 @@ import {
   studentScope,
 } from './statistics-ranking';
 import { bestScore } from '../../shared/score';
+import { isSavedToday, loadSnapshot, saveSnapshot, snapshotSavedAt, withoutAvatars } from '../../shared/page-cache';
+
+/** Bản lưu bảng thống kê của một nhóm (ADR 0012). */
+interface StatsSnap {
+  assignments: Assignment[];
+  students: Student[];
+  studentRows: StudentGradeRow[];
+}
 
 @Component({
   selector: 'app-statistics',
@@ -552,7 +560,7 @@ import { bestScore } from '../../shared/score';
 
       <main class="main">
         <div class="header">
-          <app-refresh-button [action]="refresh" [disabled]="!selectedGroupId" />
+          <app-refresh-button [action]="refresh" [disabled]="!selectedGroupId" [dataAt]="statsAt" />
           <h1>Thống kê</h1>
         </div>
 
@@ -1020,12 +1028,49 @@ export class StatisticsComponent implements OnInit, OnDestroy {
 
   // ── Data loading ─────────────────────────────────────────────
 
-  loadStatistics(): void {
-    this.loading = true;
+  /** Giờ đọc máy chủ của bảng đang hiện, cho nút Làm mới hiện "Cập nhật lúc …". */
+  statsAt: number | null = null;
+
+  private statsKey(groupId = this.selectedGroupId): string {
+    return `stats:${groupId}`;
+  }
+
+  /**
+   * Hiện bảng thống kê lần trước của nhóm (lưu trên máy). Đã đọc trong hôm nay thì thôi: cả nhóm có thể tới
+   * gần nghìn lượt đọc (ADR 0012). Điểm mới chấm chỉ hiện khi bấm Làm mới.
+   */
+  loadStatistics(force = false): void {
+    const groupId = this.selectedGroupId;
+    const snap = loadSnapshot<StatsSnap>(this.statsKey(groupId));
+    this.statsAt = snapshotSavedAt(this.statsKey(groupId));
+    if (snap) this.applyStats(snap);
+    if (snap && !force && isSavedToday(this.statsKey(groupId))) {
+      this.loading = false;
+      return;
+    }
+    this.loading = !snap;
     this.fetchStatistics().subscribe({
       next: () => { this.loading = false; },
       error: () => { this.loading = false; },
     });
+  }
+
+  private applyStats(snap: StatsSnap): void {
+    this.assignments = snap.assignments;
+    this.students = snap.students;
+    this.studentRows = snap.studentRows;
+    if (!this.students.some(s => s.uid === this.selectedStudentId)) this.selectedStudentId = '';
+    this.initColumnWidths();
+  }
+
+  /** Lưu bảng đã tính (không lưu từng lần nộp, điểm gốc) để bản lưu nhỏ. */
+  private saveStats(groupId: string): void {
+    saveSnapshot(this.statsKey(groupId), {
+      assignments: this.assignments,
+      students: withoutAvatars(this.students),
+      studentRows: this.studentRows,
+    } satisfies StatsSnap);
+    if (groupId === this.selectedGroupId) this.statsAt = snapshotSavedAt(this.statsKey(groupId));
   }
 
   /** Làm mới bảng thống kê của nhóm đang chọn, giữ nguyên bảng cũ trong lúc tải. */
@@ -1033,6 +1078,7 @@ export class StatisticsComponent implements OnInit, OnDestroy {
     firstValueFrom(this.fetchStatistics(), { defaultValue: undefined });
 
   private fetchStatistics() {
+    const groupId = this.selectedGroupId;
     return forkJoin([
       this.firestoreService.getAssignmentsByGroup(this.selectedGroupId),
       this.firestoreService.getStudentsByGroup(this.selectedGroupId),
@@ -1053,6 +1099,7 @@ export class StatisticsComponent implements OnInit, OnDestroy {
               average: null,
             }));
             this.initColumnWidths();
+            this.saveStats(groupId);
             return of(void 0);
           }
 
@@ -1081,6 +1128,7 @@ export class StatisticsComponent implements OnInit, OnDestroy {
               });
 
               this.initColumnWidths();
+              this.saveStats(groupId);
             }),
           );
         }),

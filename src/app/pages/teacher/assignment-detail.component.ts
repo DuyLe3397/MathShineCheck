@@ -11,7 +11,8 @@ import { RefreshButtonComponent } from '../../shared/components/refresh-button.c
 import { MathTextComponent } from '../../shared/math/math-text.component';
 import { Assignment, Student, Submission, Grade } from '../../models';
 import { firstValueFrom, forkJoin } from 'rxjs';
-import { isQuotaError, loadSnapshot, quotaMessage, saveSnapshot, withTimeout } from '../../shared/page-cache';
+import { isQuotaError, isSavedToday, loadSnapshot, quotaMessage, saveSnapshot, snapshotSavedAt, withTimeout, withoutAvatars } from '../../shared/page-cache';
+import { AssignmentDetailSnap, assignmentDetailKey } from '../../shared/teacher-snapshots';
 import {
   recallFocusSubmission,
   rememberFocusAssignment,
@@ -420,7 +421,7 @@ interface StudentSubmissionRow {
 
       <main class="main">
         <div class="header">
-          <app-refresh-button [action]="refresh" [disabled]="loading" />
+          <app-refresh-button [action]="refresh" [disabled]="loading" [dataAt]="detailAt" />
           <h1>{{ assignment?.title || 'Chi tiết bài tập' }}</h1>
           <button class="btn btn-outline" routerLink="/teacher/assignments">
             ← Quay lại
@@ -435,7 +436,7 @@ interface StudentSubmissionRow {
             } @else {
               Mạng yếu, chưa tải được{{ rows.length ? ' dữ liệu mới' : '' }}.
             }
-            <button (click)="loadAssignmentDetail()">Thử lại</button>
+            <button (click)="loadAssignmentDetail(true)">Thử lại</button>
           </div>
           <div class="net-banner" *ngIf="!loadError && refreshing">Đang cập nhật…</div>
           <div class="card" *ngIf="assignment">
@@ -633,22 +634,25 @@ export class AssignmentDetailComponent implements OnInit, OnDestroy {
   /** Lỗi do Hết lượt đọc: câu báo thay cho "Mạng yếu". */
   quotaMsg = '';
 
+  /** Giờ đọc máy chủ của bảng đang hiện, cho nút Làm mới hiện "Cập nhật lúc …". */
+  detailAt: number | null = null;
+
   /**
-   * Hiện ngay danh sách lần trước (lưu trên máy), rồi tải mới từ máy chủ; quá thời gian chờ hoặc lỗi thì báo
+   * Hiện ngay bảng lần trước (lưu trên máy). Đã đọc trong hôm nay thì thôi, không tốn lượt đọc: chấm xong bài
+   * thì trang chấm đã sửa dòng đó trong bản lưu (ADR 0012). Chưa thì tải mới; quá thời gian chờ hoặc lỗi thì báo
    * "Mạng yếu" + Thử lại (ADR 0011).
    */
-  async loadAssignmentDetail(): Promise<void> {
-    const snap = this.rows.length
-      ? null
-      : loadSnapshot<{ assignment: any; students: Student[]; submissions: Submission[]; grades: (Grade | null)[] }>(
-          `asg-detail:${this.assignmentId}`,
-        );
+  async loadAssignmentDetail(force = false): Promise<void> {
+    const key = assignmentDetailKey(this.assignmentId);
+    const snap = this.rows.length && !force ? null : loadSnapshot<AssignmentDetailSnap>(key);
     const hadData = !!this.rows.length || !!snap;
     if (snap?.assignment) {
       this.assignment = snap.assignment;
       this.buildRows(snap.students, snap.submissions, snap.grades);
       this.loading = false;
+      this.detailAt = snapshotSavedAt(key);
       this.scrollToFocus();
+      if (!force && isSavedToday(key)) return;
     } else if (!this.rows.length) {
       this.loading = true;
     }
@@ -744,7 +748,10 @@ export class AssignmentDetailComponent implements OnInit, OnDestroy {
       ]),
     );
     this.buildRows(students, submissions, grades);
-    saveSnapshot(`asg-detail:${this.assignmentId}`, { assignment, students, submissions, grades });
+    // Ảnh đại diện học sinh không hiện ở trang này mà rất nặng, bỏ đi để bản lưu không vượt cỡ
+    const key = assignmentDetailKey(this.assignmentId);
+    saveSnapshot(key, { assignment, students: withoutAvatars(students), submissions, grades } satisfies AssignmentDetailSnap);
+    this.detailAt = snapshotSavedAt(key);
   };
 
   private buildRows(

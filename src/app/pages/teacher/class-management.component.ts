@@ -457,7 +457,7 @@ export class ClassManagementComponent implements OnInit {
     this.loadClasses();
   }
 
-  /** Làm mới danh sách lớp, lấy thẳng từ server (bỏ qua cache 60 giây). */
+  /** Làm mới danh sách lớp, lấy thẳng từ server (bỏ qua bản lưu trong ngày, ADR 0012). */
   refresh = async (): Promise<void> => {
     this.classes = await firstValueFrom(this.firestoreService.getClasses('server'));
   };

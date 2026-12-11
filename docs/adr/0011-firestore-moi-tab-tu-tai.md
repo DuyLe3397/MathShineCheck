@@ -13,3 +13,4 @@ Chúng tôi chuyển sang `memoryLocalCache()`: mỗi tab tự kết nối và t
 
 - Mất mạng hẳn thì các trang chưa có bản lưu trên máy không hiện dữ liệu cũ của Firestore; các trang hay dùng (trang học sinh, Chi tiết bài tập, Bài tập, Tổng quan) có bản lưu riêng.
 - Mỗi tab tải lại từ máy chủ khi mở; dữ liệu nhỏ nên không đáng kể so với việc chờ tab chính.
+- Riêng trang giáo viên, từ ADR 0012: bản lưu đọc trong hôm nay thì dùng luôn, không tải lại khi mở; chỉ tải khi bấm Làm mới.

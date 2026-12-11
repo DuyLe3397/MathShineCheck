@@ -1,6 +1,6 @@
 import { Component, inject, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { watchOpenAssignments } from '../../shared/open-assignment-tabs';
-import { isQuotaError, loadSnapshot, quotaMessage, saveSnapshot, withTimeout } from '../../shared/page-cache';
+import { isQuotaError, isSavedToday, loadSnapshot, quotaMessage, saveSnapshot, snapshotSavedAt, withTimeout } from '../../shared/page-cache';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule, RouterLink } from '@angular/router';
 import { FirestoreService } from '../../services/firestore.service';
@@ -543,7 +543,7 @@ interface PendingAssignmentItem {
 
       <main class="main">
         <div class="header">
-          <app-refresh-button [action]="refresh" />
+          <app-refresh-button [action]="refresh" [dataAt]="statsAt" />
           <h1>Tổng quan</h1>
           <p>Chào mừng trở lại, {{ userFullName }}</p>
         </div>
@@ -688,14 +688,7 @@ export class TeacherDashboardComponent implements OnInit, OnDestroy {
     if (profile) {
       this.userFullName = profile.fullName;
       this.userSubject = profile.subject || '';
-      if (profile.uid) {
-        this.firestoreService
-          .getDocById('teachers', profile.uid)
-          .then((doc) => {
-            if (doc?.avatarUrl) this.userAvatar = doc.avatarUrl;
-          })
-          .catch(() => {});
-      }
+      if (profile.uid) this.loadAvatar(profile.uid);
     }
 
     this.reloadStats();
@@ -708,22 +701,24 @@ export class TeacherDashboardComponent implements OnInit, OnDestroy {
   /** Lỗi do Hết lượt đọc: câu báo thay cho "Mạng yếu". */
   quotaMsg = '';
 
-  /** Hiện ngay số liệu lần trước (lưu trên máy), rồi tải mới; quá thời gian chờ hoặc lỗi thì báo "Mạng yếu" (ADR 0011). */
+  /** Giờ đọc máy chủ của số liệu đang hiện, cho nút Làm mới hiện "Cập nhật lúc …". */
+  statsAt: number | null = null;
+
+  /**
+   * Hiện số liệu lần trước (lưu trên máy). Đã đọc trong hôm nay thì thôi, không tốn lượt đọc; chưa thì tải mới
+   * (ADR 0012). Quá thời gian chờ hoặc lỗi thì báo "Mạng yếu" (ADR 0011).
+   */
   async reloadStats(): Promise<void> {
     const snap = loadSnapshot<{ totalStudents: number; pendingSubmissions: number; gradedToday: number; averageScore: string }>(
       'dashboard:stats',
     );
     if (snap && !this.refreshing && this.totalStudents === 0) Object.assign(this, snap);
+    this.statsAt = snapshotSavedAt('dashboard:stats');
+    if (snap && isSavedToday('dashboard:stats')) return;
     this.loadError = false;
     this.refreshing = true;
     try {
       await withTimeout(this.loadStats());
-      saveSnapshot('dashboard:stats', {
-        totalStudents: this.totalStudents,
-        pendingSubmissions: this.pendingSubmissions,
-        gradedToday: this.gradedToday,
-        averageScore: this.averageScore,
-      });
     } catch (e) {
       this.quotaMsg = isQuotaError(e) ? quotaMessage.teacher() : '';
       this.loadError = true;
@@ -732,16 +727,32 @@ export class TeacherDashboardComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Ảnh đại diện giáo viên: lưu trên máy, mỗi ngày đọc một lần. */
+  private loadAvatar(uid: string): void {
+    const key = `dashboard:avatar:${uid}`;
+    const saved = loadSnapshot<string>(key);
+    if (saved) this.userAvatar = saved;
+    if (saved !== null && isSavedToday(key)) return;
+    this.firestoreService
+      .getDocById('teachers', uid)
+      .then((doc) => {
+        this.userAvatar = doc?.avatarUrl || '';
+        saveSnapshot(key, this.userAvatar);
+      })
+      .catch(() => {});
+  }
+
   async openPendingModal(): Promise<void> {
     if (this.pendingSubmissions === 0) return;
     this.showPendingModal = true;
     // Hiện ngay danh sách lần trước, rồi tải mới
     const snap = loadSnapshot<PendingAssignmentItem[]>('dashboard:pending');
     if (snap) this.pendingAssignments = snap;
+    // Đã đọc trong hôm nay thì dùng luôn (ADR 0012); chấm xong bài thì trang chấm đã sửa bản lưu này
+    if (snap && isSavedToday('dashboard:pending')) return;
     this.pendingLoading = !snap;
     try {
       await withTimeout(this.loadPendingAssignments());
-      saveSnapshot('dashboard:pending', this.pendingAssignments);
     } catch {
       if (!snap) this.pendingAssignments = [];
     } finally {
@@ -784,6 +795,7 @@ export class TeacherDashboardComponent implements OnInit, OnDestroy {
       }))
       .filter((a) => a.pendingCount > 0)
       .sort((a, b) => b.pendingCount - a.pendingCount);
+    saveSnapshot('dashboard:pending', this.pendingAssignments);
   }
 
   closePendingModal(): void {
@@ -809,6 +821,13 @@ export class TeacherDashboardComponent implements OnInit, OnDestroy {
     this.gradedToday = stats.gradedToday;
     this.averageScore =
       stats.averageScore === null ? 'N/A' : stats.averageScore.toFixed(1);
+    saveSnapshot('dashboard:stats', {
+      totalStudents: this.totalStudents,
+      pendingSubmissions: this.pendingSubmissions,
+      gradedToday: this.gradedToday,
+      averageScore: this.averageScore,
+    });
+    this.statsAt = snapshotSavedAt('dashboard:stats');
   }
 
   logout(): void {

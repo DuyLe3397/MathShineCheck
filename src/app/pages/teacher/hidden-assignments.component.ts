@@ -9,6 +9,17 @@ import { TeacherNotificationBellComponent } from '../../shared/components/teache
 import { RefreshButtonComponent } from '../../shared/components/refresh-button.component';
 import { SchoolClass, Group, Student, Assignment } from '../../models';
 
+import { isSavedToday, loadSnapshot, patchSnapshot, saveSnapshot, snapshotSavedAt, withoutAvatars } from '../../shared/page-cache';
+
+/** Bản lưu trang Ẩn bài tập của một nhóm (ADR 0012); hidden: [mã học sinh, các bài bị ẩn]. */
+interface HiddenGroupSnap {
+  students: Student[];
+  assignments: Assignment[];
+  hidden: [string, string[]][];
+}
+
+const hiddenGroupKey = (groupId: string) => `hidden:${groupId}`;
+
 @Component({
   selector: 'app-hidden-assignments',
   standalone: true,
@@ -399,7 +410,7 @@ import { SchoolClass, Group, Student, Assignment } from '../../models';
 
       <main class="main">
         <div class="header">
-          <app-refresh-button [action]="refresh" [disabled]="!selectedGroupId || loading" />
+          <app-refresh-button [action]="refresh" [disabled]="!selectedGroupId || loading" [dataAt]="groupAt" />
           <h1>Ẩn bài tập</h1>
           <p>Bỏ tích một bài để ẩn bài đó khỏi trang chủ và bảng điểm của học sinh. Bài tập mới tạo luôn hiện với cả nhóm.</p>
         </div>
@@ -598,6 +609,11 @@ export class HiddenAssignmentsComponent implements OnInit {
       });
       this.savedHidden.set(student.uid, new Set(assignmentIds));
       this.draftHidden = new Set(assignmentIds);
+      // Sửa bản lưu của nhóm cho khớp, mở lại trang khỏi đọc lại (ADR 0012)
+      patchSnapshot<HiddenGroupSnap>(hiddenGroupKey(this.selectedGroupId), (d) => ({
+        ...d,
+        hidden: [...d.hidden.filter(([uid]) => uid !== student.uid), [student.uid, assignmentIds]],
+      }));
       this.saveError = false;
       this.saveMessage = 'Đã lưu.';
     } catch {
@@ -616,6 +632,19 @@ export class HiddenAssignmentsComponent implements OnInit {
   refresh = async (): Promise<boolean> => {
     const groupId = this.selectedGroupId;
     if (!groupId || !this.confirmDiscard()) return false;
+    const data = await this.fetchGroup(groupId);
+    if (groupId !== this.selectedGroupId) return false;
+    this.applyGroup(data);
+    this.loadError = '';
+    this.saveMessage = '';
+    return true;
+  };
+
+  /** Giờ đọc máy chủ của dữ liệu đang hiện, cho nút Làm mới hiện "Cập nhật lúc …". */
+  groupAt: number | null = null;
+
+  /** Đọc học sinh, bài tập, Danh sách bài bị ẩn của nhóm từ máy chủ rồi lưu trên máy (ADR 0012). */
+  private async fetchGroup(groupId: string): Promise<HiddenGroupSnap> {
     const [students, assignments, hiddenDocs] = await firstValueFrom(
       forkJoin([
         this.firestoreService.getStudentsByGroup(groupId),
@@ -623,36 +652,41 @@ export class HiddenAssignmentsComponent implements OnInit {
         this.firestoreService.getHiddenAssignmentsByGroup(groupId),
       ]),
     );
-    if (groupId !== this.selectedGroupId) return false;
-    this.students = [...students].sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi'));
-    this.assignments = assignments;
-    this.savedHidden = new Map(hiddenDocs.map(d => [d.studentId, new Set(d.assignmentIds ?? [])]));
+    const data: HiddenGroupSnap = {
+      students: withoutAvatars(students),
+      assignments,
+      hidden: hiddenDocs.map(d => [d.studentId, d.assignmentIds ?? []]),
+    };
+    saveSnapshot(hiddenGroupKey(groupId), data);
+    if (groupId === this.selectedGroupId) this.groupAt = snapshotSavedAt(hiddenGroupKey(groupId));
+    return data;
+  }
+
+  private applyGroup(data: HiddenGroupSnap): void {
+    this.students = [...data.students].sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi'));
+    this.assignments = data.assignments;
+    this.savedHidden = new Map(data.hidden.map(([uid, ids]) => [uid, new Set(ids)]));
     if (!this.students.some(s => s.uid === this.selectedStudentId)) this.selectedStudentId = '';
     this.draftHidden = new Set(this.savedHidden.get(this.selectedStudentId) ?? []);
-    this.loadError = '';
-    this.saveMessage = '';
-    return true;
-  };
+  }
 
-  private loadGroup(groupId: string): void {
-    this.loading = true;
-    forkJoin([
-      this.firestoreService.getStudentsByGroup(groupId),
-      this.firestoreService.getAssignmentsByGroup(groupId),
-      this.firestoreService.getHiddenAssignmentsByGroup(groupId),
-    ]).subscribe({
-      next: ([students, assignments, hiddenDocs]) => {
-        this.students = [...students].sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi'));
-        this.assignments = assignments;
-        this.savedHidden = new Map(hiddenDocs.map(d => [d.studentId, new Set(d.assignmentIds ?? [])]));
-        this.loading = false;
-      },
-      error: (err) => {
-        console.error('Tải dữ liệu ẩn bài tập thất bại', err);
-        this.loadError = 'Không tải được dữ liệu của nhóm. Kiểm tra kết nối hoặc luật Firestore cho hiddenAssignments.';
-        this.loading = false;
-      },
-    });
+  /** Hiện bản lưu của nhóm; đã đọc trong hôm nay thì thôi, chưa thì đọc máy chủ (ADR 0012). */
+  private async loadGroup(groupId: string): Promise<void> {
+    const key = hiddenGroupKey(groupId);
+    const snap = loadSnapshot<HiddenGroupSnap>(key);
+    this.groupAt = snapshotSavedAt(key);
+    if (snap) this.applyGroup(snap);
+    if (snap && isSavedToday(key)) return;
+    this.loading = !snap;
+    try {
+      const data = await this.fetchGroup(groupId);
+      if (groupId === this.selectedGroupId) this.applyGroup(data);
+    } catch (err) {
+      console.error('Tải dữ liệu ẩn bài tập thất bại', err);
+      if (!snap) this.loadError = 'Không tải được dữ liệu của nhóm. Kiểm tra kết nối hoặc luật Firestore cho hiddenAssignments.';
+    } finally {
+      this.loading = false;
+    }
   }
 
   private resetGroup(): void {

@@ -9,6 +9,7 @@ import { AssignmentDetailComponent } from './assignment-detail.component';
 import { FirestoreService } from '../../services/firestore.service';
 import { AuthService } from '../../services/auth.service';
 import { Assignment, Grade, Student, Submission } from '../../models';
+import { applyGradedToSnapshots } from '../../shared/teacher-snapshots';
 
 const assignment: Assignment = {
   id: 'bt1',
@@ -49,14 +50,28 @@ function grade(submissionId: string, studentId: string, scoreValue: number, comm
   };
 }
 
-async function renderPage(students: Student[], submissions: Submission[], grades: Grade[]) {
+/** Số lần trang đọc bảng Lần nộp từ máy chủ (mỗi lần là cả bảng, ADR 0012). */
+let serverReads = 0;
+
+async function renderPage(
+  students: Student[],
+  submissions: Submission[],
+  grades: Grade[],
+  { keepSaved = false } = {},
+) {
+  // Mỗi test bắt đầu không có bản lưu trên máy, trừ khi test đang kiểm tra chính bản lưu đó
+  if (!keepSaved) localStorage.clear();
   const firestore = {
     getAssignment: async () => assignment,
     getStudentsByGroup: () => of(students),
-    getSubmissionsByAssignment: () => of(submissions),
+    getSubmissionsByAssignment: () => {
+      serverReads++;
+      return of(submissions);
+    },
     getGradesByAssignment: () => of(grades),
   };
 
+  TestBed.resetTestingModule();
   TestBed.configureTestingModule({
     providers: [
       provideRouter([{ path: 'teacher/assignments/:id', component: AssignmentDetailComponent }]),
@@ -166,3 +181,31 @@ describe('Trang chi tiết bài tập — Chống trùng lặp Lần nộp', () 
   });
 });
 
+
+describe('Trang chi tiết bài tập — dùng bản lưu trong ngày (ADR 0012)', () => {
+  const students = [student('hs1', 'Nguyễn An'), student('hs2', 'Trần Bình')];
+
+  beforeEach(() => (serverReads = 0));
+
+  it('mở lại trong ngày thì không đọc lại máy chủ', async () => {
+    await renderPage(students, [submission('s1', 'hs1', 1)], []);
+    await renderPage(students, [submission('s1', 'hs1', 1)], [], { keepSaved: true });
+    expect(serverReads).toBe(1);
+  });
+
+  it('chấm xong một bài rồi quay về: dòng đó hiện Đã chấm và điểm mới, không đọc lại máy chủ', async () => {
+    const sub = submission('s1', 'hs1', 1);
+    await renderPage(students, [sub], []);
+    applyGradedToSnapshots(sub, grade('s1', 'hs1', 7, 'Tốt'));
+    const page = await renderPage(students, [sub], [], { keepSaved: true });
+    expect(serverReads).toBe(1);
+    expect(readScores(page)).toContain(jasmine.objectContaining({ name: 'Nguyễn An', status: 'Đã chấm', score: '7' }));
+  });
+
+  it('bản lưu của hôm qua thì đọc lại', async () => {
+    await renderPage(students, [submission('s1', 'hs1', 1)], []);
+    localStorage.setItem('mathshine.cacheAt.asg-detail:bt1', String(Date.now() - 86_400_000));
+    await renderPage(students, [submission('s1', 'hs1', 1)], [], { keepSaved: true });
+    expect(serverReads).toBe(2);
+  });
+});

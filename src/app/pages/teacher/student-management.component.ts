@@ -11,6 +11,8 @@ import { firstValueFrom } from 'rxjs';
 import { VerifiedBadgeComponent } from '../../shared/components/verified-badge.component';
 import { SchoolClass, Group, Student } from '../../models';
 
+import { isSavedToday, loadSnapshot, saveSnapshot, snapshotSavedAt, withoutAvatars } from '../../shared/page-cache';
+
 @Component({
   selector: 'app-student-management',
   standalone: true,
@@ -455,7 +457,7 @@ import { SchoolClass, Group, Student } from '../../models';
 
       <main class="main">
         <div class="header">
-          <app-refresh-button [action]="refresh" [disabled]="!selectedGroupId" />
+          <app-refresh-button [action]="refresh" [disabled]="!selectedGroupId" [dataAt]="studentsAt" />
           <h1>Quản lý học sinh</h1>
         </div>
 
@@ -754,13 +756,22 @@ export class StudentManagementComponent implements OnInit {
     this.loadStudents();
   }
 
-  /** Làm mới danh sách học sinh của nhóm đang chọn. */
+  /** Làm mới danh sách học sinh của nhóm đang chọn (đọc máy chủ, cập nhật bản lưu). */
   refresh = async (): Promise<void> => {
-    this.students = await firstValueFrom(
-      this.firestoreService.getStudentsByGroup(this.selectedGroupId),
-    );
-    await this.loadZaloChats();
+    const groupId = this.selectedGroupId;
+    const data = await firstValueFrom(this.firestoreService.getStudentsByGroup(groupId));
+    this.saveStudents(groupId, data);
+    if (groupId === this.selectedGroupId) this.students = data;
+    await this.loadZaloChats(true);
   };
+
+  /** Giờ đọc máy chủ của danh sách đang hiện, cho nút Làm mới hiện "Cập nhật lúc …". */
+  studentsAt: number | null = null;
+
+  private saveStudents(groupId: string, data: Student[]): void {
+    saveSnapshot(`students:${groupId}`, withoutAvatars(data));
+    if (groupId === this.selectedGroupId) this.studentsAt = snapshotSavedAt(`students:${groupId}`);
+  }
 
   /** Học sinh đã Bật thông báo Zalo (mọi lớp): mã học sinh → tên Zalo. */
   zaloChats = new Map<string, { zaloName: string }>();
@@ -770,9 +781,14 @@ export class StudentManagementComponent implements OnInit {
     return this.students.filter((s) => this.zaloChats.has(s.uid)).length;
   }
 
-  async loadZaloChats(): Promise<void> {
+  /** Ai đã bật Zalo: lưu trên máy, mỗi ngày đọc một lần; force: đọc lại (Làm mới, vừa tắt hộ). */
+  async loadZaloChats(force = false): Promise<void> {
+    const saved = loadSnapshot<[string, { zaloName: string }][]>('zalo-chats');
+    if (saved) this.zaloChats = new Map(saved);
+    if (saved && !force && isSavedToday('zalo-chats')) return;
     try {
       this.zaloChats = await this.firestoreService.getZaloChats();
+      saveSnapshot('zalo-chats', [...this.zaloChats]);
     } catch {
       // không đọc được thì coi như chưa ai bật
     }
@@ -784,7 +800,7 @@ export class StudentManagementComponent implements OnInit {
     this.unlinkingId = s.uid;
     try {
       await this.firestoreService.unlinkZalo(s.uid);
-      await this.loadZaloChats();
+      await this.loadZaloChats(true);
     } catch (err: any) {
       alert('Lỗi khi tắt: ' + (err?.message || ''));
     } finally {
@@ -792,12 +808,23 @@ export class StudentManagementComponent implements OnInit {
     }
   }
 
-  loadStudents(): void {
+  /**
+   * Hiện danh sách học sinh lần trước của nhóm (lưu trên máy); đã đọc trong hôm nay thì thôi (ADR 0012).
+   * force: vừa thêm/sửa/xoá học sinh, đọc lại.
+   */
+  loadStudents(force = false): void {
     this.loadZaloChats();
-    this.loading = true;
-    this.firestoreService.getStudentsByGroup(this.selectedGroupId).subscribe({
+    const groupId = this.selectedGroupId;
+    const key = `students:${groupId}`;
+    const snap = loadSnapshot<Student[]>(key);
+    this.studentsAt = snapshotSavedAt(key);
+    if (snap) this.students = snap;
+    if (snap && !force && isSavedToday(key)) return;
+    this.loading = !snap;
+    this.firestoreService.getStudentsByGroup(groupId).subscribe({
       next: (data) => {
-        this.students = data;
+        this.saveStudents(groupId, data);
+        if (groupId === this.selectedGroupId) this.students = data;
         this.loading = false;
       },
       error: () => {
@@ -826,7 +853,7 @@ export class StudentManagementComponent implements OnInit {
       });
 
       this.newStudent = { fullName: '', phone: '' };
-      this.loadStudents();
+      this.loadStudents(true);
     } catch (err: any) {
       alert('Lỗi khi tạo học sinh: ' + (err.message || 'Không xác định'));
     } finally {
@@ -848,7 +875,7 @@ export class StudentManagementComponent implements OnInit {
       .deleteStudentCascade(this.deleteTarget.uid)
       .then(() => {
         this.deleteTarget = null;
-        this.loadStudents();
+        this.loadStudents(true);
       });
   }
 
@@ -877,7 +904,7 @@ export class StudentManagementComponent implements OnInit {
         this.editFullName = '';
         this.editPhone = '';
         this.editing = false;
-        this.loadStudents();
+        this.loadStudents(true);
       })
       .catch((err: any) => {
         alert('Lỗi khi cập nhật học sinh: ' + (err.message || 'Không xác định'));

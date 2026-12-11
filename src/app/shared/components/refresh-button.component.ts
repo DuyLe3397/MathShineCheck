@@ -123,6 +123,13 @@ export class RefreshButtonComponent implements OnInit, OnDestroy {
   @Input() disabled = false;
   /** Khoảng cách tới mép trên màn hình, để né header cao (trang chấm bài). */
   @HostBinding('style.top.px') @Input() top = 16;
+  /**
+   * Giờ đọc máy chủ của dữ liệu đang hiện (bản lưu trên máy, ADR 0012), để giáo viên biết số liệu cũ tới đâu.
+   * Bấm Làm mới thì thay bằng giờ vừa làm mới.
+   */
+  @Input() set dataAt(at: number | null | undefined) {
+    if (at) this.updatedAt.set(new Date(at));
+  }
 
   refreshing = signal(false);
   updatedAt = signal<Date | null>(null);

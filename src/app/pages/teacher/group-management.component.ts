@@ -490,11 +490,10 @@ export class GroupManagementComponent implements OnInit {
     this.loadGroups();
   }
 
-  /** Làm mới danh sách nhóm của lớp đang chọn, lấy thẳng từ server. */
+  /** Làm mới: đọc lại mọi nhóm từ server (cập nhật luôn bản lưu dùng chung, ADR 0012), lọc nhóm của lớp đang chọn. */
   refresh = async (): Promise<void> => {
-    this.groups = await firstValueFrom(
-      this.firestoreService.getGroupsByClass(this.selectedClassId, 'server'),
-    );
+    const groups = await firstValueFrom(this.firestoreService.getAllGroups(true));
+    this.groups = groups.filter((g) => g.classId === this.selectedClassId);
   };
 
   loadGroups(): void {

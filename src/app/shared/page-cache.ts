@@ -1,4 +1,4 @@
-// Dữ liệu lần tải trước của trang học sinh, lưu trên máy (localStorage) để mở trang là hiện ngay, rồi mới
+// Dữ liệu lần tải trước của trang (học sinh và giáo viên), lưu trên máy (localStorage) để mở trang là hiện ngay, rồi mới
 // cập nhật từ máy chủ. Mạng yếu (nhất là điện thoại, trình duyệt trong Zalo) vẫn có cái để xem.
 
 const PREFIX = 'mathshine.cache.';
@@ -17,8 +17,54 @@ export function loadSnapshot<T>(key: string): T | null {
 export function saveSnapshot(key: string, data: unknown): void {
   try {
     const raw = JSON.stringify(data);
+    if (raw.length > MAX_CHARS) return;
+    localStorage.setItem(PREFIX + key, raw);
+    localStorage.setItem(SAVED_AT_PREFIX + key, String(Date.now()));
+  } catch {}
+}
+
+const SAVED_AT_PREFIX = 'mathshine.cacheAt.';
+
+/** Lúc đọc máy chủ của bản lưu (ms), null nếu chưa có hoặc bản lưu cũ không ghi giờ. */
+export function snapshotSavedAt(key: string): number | null {
+  try {
+    const t = Number(localStorage.getItem(SAVED_AT_PREFIX + key));
+    return t > 0 && localStorage.getItem(PREFIX + key) !== null ? t : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Bản lưu đọc trong hôm nay (theo lịch máy): trang giáo viên dùng luôn, không đọc máy chủ cho tới khi
+ * bấm Làm mới (ADR 0012).
+ */
+export function isSavedToday(key: string, now = new Date()): boolean {
+  const t = snapshotSavedAt(key);
+  return t !== null && new Date(t).toDateString() === now.toDateString();
+}
+
+/** Sửa bản lưu sẵn có mà không đổi giờ đọc (vd. chấm xong một bài thì sửa dòng đó). Chưa có bản lưu thì thôi. */
+export function patchSnapshot<T>(key: string, patch: (data: T) => T): void {
+  const data = loadSnapshot<T>(key);
+  if (data === null) return;
+  try {
+    const raw = JSON.stringify(patch(data));
     if (raw.length <= MAX_CHARS) localStorage.setItem(PREFIX + key, raw);
   } catch {}
+}
+
+/** Bỏ bản lưu (vd. vừa thêm/xoá lớp, nhóm: lần sau phải đọc lại). */
+export function dropSnapshot(key: string): void {
+  try {
+    localStorage.removeItem(PREFIX + key);
+    localStorage.removeItem(SAVED_AT_PREFIX + key);
+  } catch {}
+}
+
+/** Học sinh không kèm ảnh đại diện: trang giáo viên không hiện ảnh này, mà ảnh nặng làm bản lưu vượt cỡ. */
+export function withoutAvatars<T extends { avatarUrl?: string }>(students: T[]): T[] {
+  return students.map(({ avatarUrl, ...rest }) => rest as T);
 }
 
 /** Thời gian chờ máy chủ tối đa trước khi báo lỗi tải (vẫn có nút Thử lại). */
