@@ -467,6 +467,13 @@ const hiddenGroupKey = (groupId: string) => `hidden:${groupId}`;
                     <button class="btn btn-outline" (click)="showAll()" [disabled]="saving || draftHidden.size === 0">
                       Hiện tất cả
                     </button>
+                    <button
+                      class="btn btn-outline"
+                      (click)="hideAll()"
+                      [disabled]="saving || draftHidden.size === assignments.length"
+                    >
+                      Ẩn tất cả
+                    </button>
                     <button class="btn btn-primary" (click)="save()" [disabled]="saving || !isDirty" title="Lưu (Enter)">
                       {{ saving ? 'Đang lưu...' : 'Lưu' }}
                     </button>
@@ -580,6 +587,12 @@ export class HiddenAssignmentsComponent implements OnInit {
 
   showAll(): void {
     this.draftHidden = new Set();
+    this.saveMessage = '';
+  }
+
+  /** Bỏ tích mọi bài của nhóm cho học sinh đang chọn (ẩn hết); bấm Lưu mới ghi. */
+  hideAll(): void {
+    this.draftHidden = new Set(this.assignments.map(a => a.id));
     this.saveMessage = '';
   }
 
